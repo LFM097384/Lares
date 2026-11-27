@@ -33,7 +33,7 @@ git reset -q --hard $sha
 rm -f /tmp/ember-head.bundle
 echo "synced: `$(git log --oneline -1)"
 "@
-($sync -replace "`r", '') | ssh -o BatchMode=yes $target 'bash -s'
+($sync -replace "`r", '') | ssh -o BatchMode=yes $target "tr -d '\r' | bash -s"
 if ($LASTEXITCODE -ne 0) { throw 'remote sync failed' }
 if ($NoTest) { exit 0 }
 
@@ -51,5 +51,5 @@ for s in $list; do
 done
 exit `$rc
 "@
-($test -replace "`r", '') | ssh -o BatchMode=yes $target 'bash -s'
+($test -replace "`r", '') | ssh -o BatchMode=yes $target "tr -d '\r' | bash -s"
 exit $LASTEXITCODE
