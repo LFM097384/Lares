@@ -53,7 +53,8 @@ test('rejects injection attempts and anything off the whitelist', () => {
   assert.throws(() => parseEmberUrl(null), ProtocolError);
 });
 
-test('registryCommandLine quotes exactly and rejects quotes in paths', () => {
+// Windows 注册表命令行:断言用的是 C:\ 路径,只在 win32 上有意义(Linux 的 path.isAbsolute 不认盘符)。
+test('registryCommandLine quotes exactly and rejects quotes in paths', { skip: process.platform !== 'win32' && 'win32-only (Windows registry paths)' }, () => {
   assert.equal(registryCommandLine('C:\\Program Files\\nodejs\\node.exe', 'D:\\Projects\\Lares\\ember-desk\\protocol.mjs'), '"C:\\Program Files\\nodejs\\node.exe" "D:\\Projects\\Lares\\ember-desk\\protocol.mjs" "%1"');
   assert.throws(() => registryCommandLine('C:\\a"b\\node.exe', 'D:\\p.mjs'), ProtocolError);
   assert.throws(() => registryCommandLine('C:\\node.exe', 'D:\\x" & calc & "\\p.mjs'), ProtocolError);
