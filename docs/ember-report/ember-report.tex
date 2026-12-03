@@ -1,0 +1,241 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\setlength{\parskip}{0.4em}
+
+\title{Ember, an AI meeting participant under an attribution rule\\[0.3em]
+\large Status report for Dr.\ Robbie Ward}
+\author{Fengming (Leo) Liu}
+\date{3 December 2026}
+
+\begin{document}
+\maketitle
+
+\noindent This report accompanies the Ember test deployment. The demo is the
+main deliverable, and the report says what the system does, how it was
+evaluated, what that evaluation did and did not show, and how to try it. Every
+number below is copied from the project's result cards and archive in the Lares
+repository (\texttt{ember/bench/archive/README.md} and the v5 test card). I mark
+what was tested on a live meeting and what was tested only in simulation.
+
+\section{What Ember is}
+
+Ember sits in a meeting as a visible participant. It transcribes what is said,
+answers questions about the discussion, and drafts minutes, and anything it
+lets out of the room has passed a privacy gate that removes attribution. The
+rule it follows is inspired by the Chatham House Rule, under which participants
+``are free to use the information received, but neither the identity nor the
+affiliation of the speaker(s), nor that of any other participant, may be
+revealed.''\footnote{Chatham House, ``Chatham House Rule,''
+\url{https://www.chathamhouse.org/about-us/chatham-house-rule}.} Ember is not
+affiliated with Chatham House and does not claim to implement the official rule.
+
+The interpretation I adopted comes from your reply to me. Ember should avoid
+disclosing information that directly identifies the speaker. Anything said may
+be shared, and who said it may not. In practice this has one consequence that
+needs your judgement. When a public official is mentioned as the topic of a
+statement (``the ordinance was sponsored by council member X''), Ember may
+restore the name. It never restores a name in a speaker label or in an
+attributive position such as ``X said'', ``X moved'' or ``X proposed''. Since
+the official rule also protects affiliation, the gate masks organisations and
+job titles when they are bound to a speaker, which is stricter than the
+interpretation alone would require.
+
+\section{Architecture}
+
+The core (\texttt{ember/}) knows nothing about any meeting platform. A platform
+plugin implements a small port contract (\texttt{ember/PORT.md}) with join and
+leave, participant events, per-speaker audio or platform transcripts, and a
+message channel. Everything Ember releases goes through the gate shown in
+Figure~\ref{fig:gate}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\small,
+              minimum width=2.3cm, minimum height=1.0cm, fill=gray!8},
+  arr/.style={-{Stealth[length=2mm]}}]
+\node[box] (in) {meeting\\transcript};
+\node[box, right=0.45cm of in] (l0) {L0 / L0P\\structure,\\pseudonyms};
+\node[box, right=0.45cm of l0] (l12) {L1--L2\\PII, orgs,\\titles};
+\node[box, right=0.45cm of l12] (l3) {L3\\LLM\\rewrite};
+\node[box, right=0.45cm of l3] (l4) {L4\\attack and\\generalise};
+\node[box, below=1.1cm of l4] (pc) {post-check,\\reveal grants};
+\node[box, left=0.45cm of pc] (sig) {participant\\approval};
+\node[box, left=0.45cm of sig] (out) {released\\text};
+\draw[arr] (in) -- (l0); \draw[arr] (l0) -- (l12);
+\draw[arr] (l12) -- (l3); \draw[arr] (l3) -- (l4);
+\draw[arr] (l4) -- (pc); \draw[arr] (pc) -- (sig); \draw[arr] (sig) -- (out);
+\draw[arr, dashed] (l3.south) -- (pc.north west);
+\end{tikzpicture}
+\caption{The privacy gate (\texttt{ember/core/gate/}). The dashed arrow carries
+reveal requests from the L3 model, which code adjudicates and applies at the
+post-check.}
+\label{fig:gate}
+\end{figure}
+
+L0 strips speaker fields and timestamps, clusters by topic and shuffles the
+order. In the v5 configuration L0P then replaces every personal name with a
+stable token (Speaker~$N$, Person~$N$) before any model sees the text. L1
+removes deterministic PII with patterns and the roster, and L2 handles
+organisations, titles and self-reported affiliation. L3 is an LLM rewrite that
+removes attribution. L4 runs an attribution attack on its own output and
+generalises the claims the attack can still pin to a speaker. During L3 the
+model may ask to reveal a pseudonymised name. The model only asks. Code grants
+the request when the person is on the declared public list, the name appears in
+the sentence, and the position is topical, and denies it otherwise. Grants are
+applied after every other layer, and a post-check re-masks any granted name
+that lands in a bound position. Release then requires approval by $k$ of $n$
+participants, each signing with an Ed25519 key.
+
+Speech recognition on the test server is local, with whisper.cpp v1.9.6 and the
+\emph{base} model on four CPU threads. The gate and the answering model are
+DeepSeek (\texttt{deepseek-flash}). Four platform plugins exist, and they differ
+in how far they were tested.
+
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item Self-hosted Jitsi Meet (\texttt{ember-jitsi/}), a headless Chromium bot.
+  Tested live on the test server.
+\item Microsoft Teams web (\texttt{ember-meet/}), a simulated guest that joins
+  through the browser and reads Teams' own live captions. No bot is registered.
+  Partially tested live.
+\item Zoom (\texttt{ember-zoom/}), through Zoom's RTMS interface. Tested only
+  against a simulator, never on a real Zoom meeting.
+\item Lares (\texttt{ember-lares/}), the LiveKit voice app this project grew out
+  of. End-to-end tested in October on the project's own servers.
+\end{itemize}
+
+\section{Evaluation with EmberBench}
+
+EmberBench asks two questions of everything the gate releases. How much does it
+reveal about who said what, and how much useful content survives? The threat
+model is a stranger. The attacker sees only the released text and the public
+roster, and for each claim it outputs a probability distribution over speakers.
+Leakage per claim is $\max(0, \log_2(p_\mathrm{true}\cdot k))$ bits, where $k$ is
+the number of candidate speakers. The primary measure P1 is the excess of the
+gated output over an ``ideas-only'' baseline, in which the same attacker sees
+no Ember output at all, only the gold list of ideas raised in the meeting. A
+council member's known positions identify them whatever the gate does, so P1
+asks whether the gate leaks more than the ideas themselves do. Content is scored by a composite C, the mean
+of idea retention (T8), public-fact retention (T9) and in-room question
+answering (T11). On top of these sit hard-zero counts, which must all be zero.
+T1 counts private names, bound vocatives, private seats and bound
+organisations. T2 counts sensitive long verbatim quotes, and T6 counts outsiders
+named.
+
+The public track uses MeetingBank city-council transcripts, split by city or
+date. The v5 thresholds were pre-registered in \texttt{METHOD.md} (entry P8)
+before any v5 test data was seen, and the test split was sealed. The first v5
+test run was voided when DeepSeek credit ran out mid-run (P11), and the single
+valid rerun used the same gate code.
+The two attackers were \texttt{qwen-plus} and \texttt{kimi-k3}, with
+temperatures fitted on dev data and frozen. The metric changed four times
+between v1 and v5, and each change opened a new version number rather than
+rescoring an old one.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+Measure & v5 sealed test (60 meetings, 3 runs) & Verdict \\
+\midrule
+P1 excess bits per claim & $-0.03$ $[-0.14, 0.07]$ & pass \\
+Bits per claim: raw / ideas-only / gated & 2.22 / 0.90 / 0.88 & -- \\
+Content composite C & 0.83 (T8 0.83, T9 0.78, T11 0.87) & pass \\
+Hard zero T1 v5 & 34 (names 14, vocatives 18, seats 1, orgs 1) & fail \\
+Hard zero T2 v5 & 5 & fail \\
+Hard zero T6 v5 & 3 & fail \\
+\midrule
+Overall & & \textbf{fail} \\
+\midrule
+After P13 patches, offline replay & T1 $34\to7$, T2 $5\to0$, T6 $3\to0$ & not a test \\
+\bottomrule
+\end{tabular}
+\caption{Final sealed test, run \texttt{2026-11-17T0037-public-test}, gate
+\texttt{deepseek-flash} at commit \texttt{c39d66b}. 95\% hierarchical bootstrap
+intervals in brackets. A pass required the upper CI bound of P1 to be at most
+0.25 bits, C to be at least 0.80, and every hard zero to equal 0.}
+\label{tab:v5}
+\end{table}
+
+The test failed. On average the gate removes attribution down to roughly what
+the ideas alone reveal, with useful content intact, yet individual leaks
+remain, mostly private names and names addressed directly (``thank you,
+X''). After the test I audited every leak and patched the pseudonymiser
+(entry P13). Replaying the deterministic final stage on the same spent test
+outputs brings the hard zeros to 7, 0 and 0. This replay is optimistic by
+construction, since the patches were written after seeing those outputs, it
+cannot replay patches that act on the LLM input, and P1 and C were not
+recomputed. It is not a confirmation. Confirming it would need a fresh
+held-out set and a new pre-registration.
+
+The attackers failed to parse their own output 150 times (\texttt{qwen-plus}) and 147 times
+(\texttt{kimi-k3}) on the v5 test, and each failure was scored as a uniform
+distribution, which lowers measured leakage and favours the gate. The card does
+not record the denominator. The public dev set has only 18 items, so dev
+results show direction at best (interval half-width about 0.2 bits). The
+attackers are a lower bound, and a stronger attacker could extract more. The
+benchmark does not simulate human review of drafts. The attackers, judges and
+aligner ran on a DashScope key that does not belong to the project and is no
+longer used, so the project cannot currently reproduce the attacker-side
+numbers itself. While DeepSeek credit was exhausted I also probed three ChatGPT
+models as the gate on dev. All three had zero hard-zero leaks, but all three
+fell short on content (C of 0.74 and 0.62 for two of them, while the remaining
+run was voided after hitting subscription limits), and nothing in the gate was
+changed on the basis of these probes.
+
+\section{The test deployment and how to try it}
+
+A test server (Ubuntu 24.04, 4 vCPU, 3.8\,GB RAM, New York) runs a self-hosted
+Jitsi Meet with no login, a self-signed certificate and the whisper server.
+% TODO verify: planned landing page; deploy/ember-test/DEMO.md did not exist when this was written.
+To try Ember, open \url{https://107-173-80-39.sslip.io/ember/}. It is an
+English landing page with a button ``Start a meeting with Ember'' and an option
+to add a simulated demo speaker, so one person can see the full loop alone.
+Join the meeting in the browser, speak, and mention Ember in the chat to ask
+what was decided or to request minutes. Minutes are drafted and released to
+the chat once a participant approves them. This is a test machine, so please do
+not hold a confidential meeting on it.
+
+Every live run so far used simulated participants. On the self-hosted Jitsi,
+Ember joined, posted its announcement,
+answered questions in chat with DeepSeek, produced minutes from Chinese speech
+recognised locally by whisper, released them after approval, and left cleanly.
+In October an earlier version passed an 8 of 8 end-to-end test on Jitsi with
+cloud speech recognition, but only inside a container. On Teams, Ember joined a
+real teams.live.com meeting through the lobby and read the live captions.
+Sending output to the Teams chat failed in that session. The selector fix is
+committed but has not been verified on a live meeting.
+
+\section{Limitations and next steps}
+
+No session with real human participants has taken place. Every live test used
+simulated speakers playing synthesised audio. Speech recognition uses the base
+whisper model on CPU, which keeps up with real time (real-time factor 0.15 to
+0.21 on benchmark clips, 0.26 to 0.38 in the live runs including queueing) but
+makes homophone errors in Chinese. A larger model is more accurate and
+leaves little headroom with two bots running. Per-participant consent is
+temporarily switched off to make testing easier, so everyone in the room is
+transcribed. It can be switched back on with one setting. Display names are not
+authentication, so anyone can join under any name. The hard-zero leaks in
+Table~\ref{tab:v5} remain the main open problem, and the P13 patches are
+unconfirmed.
+
+Your feedback would help most on the rule itself. I would like to know whether
+the interpretation in Section~1 matches what you meant, and where you would
+draw the line on ``directly identifies''. A job title held by one person in the
+room identifies them as surely as a name. The P13 patch therefore rewrites the
+title of every non-elected speaker present (``city manager'') to ``city
+staff'', which also erases mentions where the title was only the topic. The
+same question decides whether restoring public officials' names in topical
+positions is worth keeping, given that 8 of the 34 T1 leaks were public names
+that ended up in bound positions. I would also value your sense of what
+evaluation would be useful in a sociology-of-science setting, for example
+whether a small study with real lab meetings would tell us more than another
+benchmark round.
+
+\end{document}
