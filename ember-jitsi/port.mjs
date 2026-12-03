@@ -71,6 +71,7 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
   const memShort = new Map();
   let joined = false;
   let left = false;
+  let ready = false;
 
   // 公开聊天走限速队列(≥ chatIntervalMs 一条,长消息分段);私信不限速
   const pubQ = chatQueue((text) => Promise.resolve(bridge.sendPublic(text)).catch((e) => log(`公开聊天发送失败: ${e.message}`)), { intervalMs: chatIntervalMs, maxChars: maxChatChars });
@@ -187,6 +188,7 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
       joined = true;
       await bridge.join();
       if (announce) await pub(consentOn ? announceOn : announceOff);
+      ready = true; // 之后进来的人才逐个发 'joined';进会时已在场的人由 createEmber.start() 按 participants() 顺序(召集人名排前)补上
     },
     async leave() {
       if (left) return;
@@ -260,7 +262,7 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
     if (!id || id === selfId) return;
     const was = present.get(id);
     present.set(id, { name: name ?? was?.name ?? '', hidden: Boolean(hidden) });
-    if (!hidden && !was) emit('joined', id, name ?? '');
+    if (!hidden && !was && (ready || !joined)) emit('joined', id, name ?? '');
   });
   bridge.on('name', (id, name) => { if (present.has(id)) { present.get(id).name = name; if (!present.get(id).hidden) emit('name', id, name); } });
   bridge.on('left', (id) => {

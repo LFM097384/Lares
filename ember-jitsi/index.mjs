@@ -177,6 +177,7 @@ export async function runEmberJitsi(o) {
     stop(ember.session.ended ? EXIT.OK : EXIT.CRASH);
   });
   await ember.start();
+  presence(); // 进会时已在场的人不走 'joined' 事件(port 在 join 期间压住,由 start() 按召集人顺序补),这里补一次计数
   // 自动离会:EMBER_JITSI_MAX_MINUTES(会长上限)、EMBER_JITSI_EMPTY_EXIT_SEC(房间里没有真人持续这么久)。缺省都不启用。
   const maxMin = Number(o.maxMinutes ?? env.EMBER_JITSI_MAX_MINUTES ?? 0);
   const emptySec = Number(o.emptyExitSec ?? env.EMBER_JITSI_EMPTY_EXIT_SEC ?? 0);
