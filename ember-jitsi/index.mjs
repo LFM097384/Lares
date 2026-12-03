@@ -3,8 +3,9 @@
 // Ember 本体(../ember)与平台无关;这里只做 Jitsi 那一半:无头 Chromium + lib-jitsi-meet 进会(bridge.mjs)、
 // 会议聊天 = 房间通道(port.mjs + commands.mjs)、逐人音频 → DashScope 实时 ASR。
 //
-//   node ember-jitsi/index.mjs --room <name> [--url https://jitsi.example] [--k n] [--memory-dir d] [--asr dashscope|mock|none] [--convener-name 张伟]
-// env:JITSI_URL(缺省 https://localhost:8443)  JITSI_INSECURE=1(接受自签证书;localhost 自动)
+//   node ember-jitsi/index.mjs --room <name> [--url https://jitsi.example] [--k n] [--memory-dir d] [--asr dashscope|mock|none|off] [--convener-name 张伟]
+// env:JITSI_URL(缺省 https://localhost:8443)  JITSI_INSECURE=1 或 EMBER_JITSI_INSECURE_TLS=1(接受自签证书;localhost 自动)
+//      EMBER_JITSI_ASR=dashscope|mock|none|off(off = none:不做 ASR 的纯文字模式)
 //      LARES_AI_LLM_BASE_URL / LARES_AI_LLM_API_KEY(或 LARES_AI_LLM_KEY)/ LARES_AI_LLM_MODEL(无 key → 确定性 mock 路径)
 //      LARES_DASHSCOPE_API_KEY(--asr dashscope 时必需)  EMBER_MEMORY_DIR  EMBER_K  EMBER_SCOPE
 // stdout:一行一个 JSON 元数据事件(ready / host / released / ended / error / exit),绝无会话文字。
@@ -41,9 +42,19 @@ export function parseArgs(argv) {
   }
   if (o.k !== undefined && (!Number.isInteger(o.k) || o.k < 1 || o.k > 20)) throw new UsageError('--k must be an integer 1..20');
   if (o.room !== undefined && !/^[A-Za-z0-9_.-]{1,64}$/.test(o.room)) throw new UsageError('--room must match [A-Za-z0-9_.-]{1,64}');
-  if (o.asr !== undefined && !['dashscope', 'mock', 'none'].includes(o.asr)) throw new UsageError('--asr must be dashscope|mock|none');
+  if (o.asr !== undefined) o.asr = asrKindOf(o.asr, '--asr');
   if (o.url !== undefined) { try { const u = new URL(o.url); if (!/^https?:$/.test(u.protocol)) throw new Error(); } catch { throw new UsageError('--url must be an http(s) URL'); } }
   return o;
+}
+
+/// ASR 种类:dashscope | mock | none;`off` 是 `none` 的别名 —— 无 ASR 的纯文字模式:
+/// 进会、聊天命令、参会者、Ember 输出照常,只是没有转写(不需要任何 ASR key)
+export const ASR_KINDS = Object.freeze(['dashscope', 'mock', 'none']);
+export function asrKindOf(v, where = 'EMBER_JITSI_ASR') {
+  const s = String(v ?? '').trim().toLowerCase();
+  const k = s === 'off' ? 'none' : s;
+  if (!ASR_KINDS.includes(k)) throw new UsageError(`${where} must be dashscope|mock|none|off`);
+  return k;
 }
 
 /// 记忆作用域:hash(服务器 host + 房间名) —— 同一个房间名 = 同一个「圈」
@@ -135,22 +146,24 @@ export async function runEmberJitsi(o) {
   return { ember, port, bridge, memoryDir, scopeId, stop, done };
 }
 
-const USAGE = 'usage: node ember-jitsi/index.mjs --room <name> [--url https://…] [--k n] [--memory-dir dir] [--asr dashscope|mock|none] [--convener-name name] [--scope id] [--headful]';
+const USAGE = 'usage: node ember-jitsi/index.mjs --room <name> [--url https://…] [--k n] [--memory-dir dir] [--asr dashscope|mock|none|off] [--convener-name name] [--scope id] [--headful]';
 
 export async function main(argv = process.argv.slice(2), env = process.env, { stdin = process.stdin, out = (ev) => process.stdout.write(`${JSON.stringify(ev)}\n`), run = runEmberJitsi } = {}) {
   const fatal = (code, message) => { out({ ev: 'error', message }); out({ ev: 'exit', code }); return code; };
   let args;
+  let asrKind;
   try {
     args = parseArgs(argv);
     if (args.help) { process.stderr.write(`${USAGE}\n`); return EXIT.OK; }
     if (!args.room) throw new UsageError('--room is required');
+    asrKind = args.asr ?? (String(env.EMBER_JITSI_ASR ?? '').trim() ? asrKindOf(env.EMBER_JITSI_ASR) : 'dashscope');
   } catch (e) {
     process.stderr.write(`${USAGE}\n`);
     return fatal(EXIT.BAD_ARGS, `bad_args: ${e.message}`);
   }
   let bot;
   try {
-    bot = await run({ room: args.room, url: args.url, k: args.k, memoryDir: args.memoryDir, scope: args.scope, convenerName: args.convenerName, headful: args.headful, asrKind: args.asr ?? env.EMBER_JITSI_ASR ?? 'dashscope', env, emit: out });
+    bot = await run({ room: args.room, url: args.url, k: args.k, memoryDir: args.memoryDir, scope: args.scope, convenerName: args.convenerName, headful: args.headful, asrKind, env, emit: out });
   } catch (e) {
     if (e instanceof UsageError) return fatal(EXIT.BAD_ARGS, e.message);
     return fatal(EXIT.CRASH, `start_failed: ${e.message}`);

@@ -24,6 +24,12 @@ export function normalizeUrl(u) {
   return `${x.protocol}//${x.host}`;
 }
 
+/// 接受自签证书的开关,缺省关:JITSI_INSECURE=1 或 EMBER_JITSI_INSECURE_TLS=1。
+/// 作用是 Playwright context 的 ignoreHTTPSErrors(相当于 Chromium 的 --ignore-certificate-errors,只对本 context)
+export function insecureFromEnv(env = process.env) {
+  return env.JITSI_INSECURE === '1' || env.EMBER_JITSI_INSECURE_TLS === '1';
+}
+
 export class JitsiBrowserBridge {
   /**
    * @param {object} o
@@ -39,7 +45,7 @@ export class JitsiBrowserBridge {
     this.url = normalizeUrl(url);
     const host = new URL(this.url).hostname;
     Object.assign(this, { room, name, tapAudio, fakeAudioWav, browser, headless, log, joinTimeoutMs });
-    this.insecure = insecure ?? (host === 'localhost' || host === '127.0.0.1' || process.env.JITSI_INSECURE === '1');
+    this.insecure = insecure ?? (host === 'localhost' || host === '127.0.0.1' || insecureFromEnv());
     this.handlers = new Map();
     this.ownBrowser = false;
     this.page = null;
