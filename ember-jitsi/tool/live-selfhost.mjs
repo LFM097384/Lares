@@ -204,10 +204,11 @@ async function main() {
     // (d)
     since = Date.now();
     await sim.say(`@${BOT} 问 ${o.question}`);
-    // consent on:回答只私信给已同意者;consent off(缺省):回答发公开聊天\n    const ans = await (consentOn ? sim.waitPriv : sim.waitPub).call(sim, /【炉灵·回答】|未完成/, 120000, since).catch(() => null);
+    // consent on:回答只私信给已同意者;consent off(缺省):回答发公开聊天
+    const ans = await (consentOn ? sim.waitPriv : sim.waitPub).call(sim, /【炉灵·回答】|未完成/, 120000, since).catch(() => null);
     const isAnswer = Boolean(ans && /【炉灵·回答】/.test(ans.text));
     const answerOk = isAnswer && ready.llm === true && (!whisper || (CONTENT.test(ans.text) && !/测试用户|旁听者/.test(ans.text.replace(/^[\s\S]*?答:/, ''))));
-    check('d', answerOk, `"@${BOT} 问 ${o.question}" gets a ${ready.llm ? 'DeepSeek-backed' : 'MOCK (no LLM key!)'} answer ${whisper ? ' that reflects the speech, without names' : ''}`, ans ? JSON.stringify(ans.text) : 'no reply');
+    check('d', answerOk, `"@${BOT} 问 ${o.question}" gets a ${ready.llm ? 'DeepSeek-backed' : 'MOCK (no LLM key!)'} answer ${consentOn ? 'by private message' : 'in public chat'}${whisper ? ' that reflects the speech, without names' : ''}`, ans ? JSON.stringify(ans.text) : 'no reply');
 
     if (whisper) {
       // (h) 纪要 → 批准 → 放行
