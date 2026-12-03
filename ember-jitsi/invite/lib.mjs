@@ -162,7 +162,8 @@ export class BotManager {
         try { this.onEvent(room, ev); } catch { /* */ }
         if (ev.ev === 'ready' && b.state === 'starting') { b.state = 'joined'; b.joinedAt = this.clock(); clearTimeout(timer); done({ status: 'joined', room }); }
         // 演示说话人等第一个真人进来后才起(第一个进来的真人 = 召集人,能 @Ember end;说话人不能抢先)
-        if (ev.ev === 'presence' && Number(ev.humans) >= 1 && b.demo === 'pending' && !b.speaker && b.state === 'joined') this._startSpeaker(b);
+        if (ev.ev === 'presence') b.humans = Number(ev.humans) || 0;
+        if (b.humans >= 1 && b.demo === 'pending' && !b.speaker && b.state === 'joined') this._startSpeaker(b); // 真人可能比 ready 先到
         if (ev.ev === 'error' && b.state === 'starting') b.error = String(ev.message ?? 'error').slice(0, 200);
       }
     });

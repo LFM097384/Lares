@@ -75,7 +75,7 @@ export async function runCheck({ url = 'https://107-173-80-39.sslip.io', code, h
     step('unexpected error', false, String(e.message).slice(0, 200));
   } finally {
     if (room) { const st = await status(room).catch(() => ({})); if (st.state === 'joined' || st.state === 'starting') await api('api/leave', { code, room }).catch(() => {}); }
-    try { await u?.leave(); } catch { /* */ }
+    try { await Promise.race([u?.leave(), sleep(10_000)]); } catch { /* */ }
   }
   out('');
   out('--- answer ---');

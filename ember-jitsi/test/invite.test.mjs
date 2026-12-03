@@ -293,3 +293,14 @@ test('HTTP /api/start: needs the code, makes a random room, passes lang + demo, 
   r = await post('/ember/api/invite', { room: `${J}/x1`, code: CODE, lang: 'zh' });
   assert.deepEqual(calls[1], ['x1', 'zh', { demo: false, wait: true }]);
 });
+test('BotManager demo speaker: a human who arrived before the bot was ready still triggers the speaker', async () => {
+  const speakers = [];
+  const { m, spawned } = mgr({ maxProcs: 3, spawnSpeaker: (room) => { const c = new FakeChild(room, { autoReady: false }); speakers.push(c); return c; } }, { autoReady: false });
+  const p = m.start('early', 'en', { demo: true });
+  await tick(5);
+  spawned[0].ev({ ev: 'presence', humans: 1 });
+  spawned[0].ev({ ev: 'ready', room: 'early' });
+  assert.equal((await p).status, 'joined');
+  await until(() => speakers.length === 1, 500, 'speaker spawned on ready');
+  await m.stopAll();
+});
