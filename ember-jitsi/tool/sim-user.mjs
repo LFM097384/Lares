@@ -24,8 +24,8 @@ export async function until(fn, ms, what) {
  * @returns {{name, bridge, pub: Array, priv: Array, peers: Map, leftIds: Set, chat: Array,
  *   join(): Promise<string>, say(text), sayPrivate(id, text), idOf(name), waitPub(re, ms, since), waitPriv(re, ms, since), leave()}}
  */
-export function simUser({ url, room, name = '测试用户', headless = true, insecure, log = () => {}, onChat = () => {} }) {
-  const bridge = new JitsiBrowserBridge({ url, room, name, headless, insecure, log });
+export function simUser({ url, room, name = '测试用户', headless = true, insecure, fakeAudioWav = null, log = () => {}, onChat = () => {} }) {
+  const bridge = new JitsiBrowserBridge({ url, room, name, headless, insecure, fakeAudioWav, log });
   const u = { name, bridge, pub: [], priv: [], chat: [], peers: new Map(), leftIds: new Set() };
   bridge.on('chat', (id, text, isPrivate) => {
     const m = { id, from: u.peers.get(id) ?? id, text, private: isPrivate, at: Date.now() };
@@ -43,6 +43,7 @@ export function simUser({ url, room, name = '测试用户', headless = true, ins
   u.idOf = (n) => [...u.peers].find(([, v]) => v === n)?.[0] ?? null;
   u.waitPub = (re, ms = 60000, since = 0) => until(() => u.pub.find((m) => m.at >= since && re.test(m.text)), ms, `${name} public ${re}`);
   u.waitPriv = (re, ms = 60000, since = 0) => until(() => u.priv.find((m) => m.at >= since && re.test(m.text)), ms, `${name} private ${re}`);
+  u.addMic = () => bridge.addMic(); // 有 fakeAudioWav 时:开始「说话」(Chromium 假麦从头播放 WAV,循环)
   u.leave = () => bridge.leave();
   return u;
 }

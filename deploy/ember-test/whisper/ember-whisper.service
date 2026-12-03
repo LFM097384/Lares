@@ -1,0 +1,24 @@
+[Unit]
+Description=Ember local ASR: whisper.cpp whisper-server (127.0.0.1:8178 only)
+After=network.target
+
+[Service]
+Type=simple
+User=whisper
+Group=whisper
+WorkingDirectory=/opt/whisper
+# 模型见 deploy/ember-test/README.md「本地语音识别」;换模型改 -m 后 systemctl restart ember-whisper
+ExecStart=/opt/whisper/src/build-blas/bin/whisper-server --host 127.0.0.1 --port 8178 -t 4 -m /opt/whisper/models/ggml-base.bin -l auto -sns
+Restart=on-failure
+RestartSec=3
+MemoryMax=1500M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadOnlyPaths=/opt/whisper
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

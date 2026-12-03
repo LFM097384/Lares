@@ -1,0 +1,35 @@
+[Unit]
+Description=Ember invite page + bot launcher (https://<jitsi>/ember/ via Jitsi web nginx; 127.0.0.1:8190 + unix socket only)
+After=network-online.target docker.service ember-whisper.service
+Wants=network-online.target ember-whisper.service
+
+[Service]
+Type=simple
+User=ember
+Group=ember
+WorkingDirectory=/opt/lares
+# DeepSeek env(root 600,systemd 以 root 读入后再降权;bot 只拿到 LARES_AI_LLM_*,DASHSCOPE 变量一律删掉)
+EnvironmentFile=/etc/ember/ember.env
+# 邀请码 EMBER_INVITE_CODE(root 600,不进 git)
+EnvironmentFile=/etc/ember/invite.env
+Environment=HOME=/home/ember
+Environment=EMBER_PLAYWRIGHT_DIR=/home/ember/.ember-meet/node_modules/playwright
+Environment=EMBER_INVITE_JITSI_URL=https://107.173.80.39
+Environment=EMBER_INVITE_HOST=127.0.0.1
+Environment=EMBER_INVITE_PORT=8190
+Environment=EMBER_INVITE_SOCKET=/var/lib/ember-invite/sock/invite.sock
+Environment=EMBER_INVITE_DATA=/var/lib/ember-invite
+Environment=EMBER_INVITE_MAX_BOTS=2
+Environment=EMBER_INVITE_MAX_MINUTES=180
+Environment=EMBER_INVITE_EMPTY_EXIT_SEC=120
+Environment=EMBER_WHISPER_URL=http://127.0.0.1:8178
+ExecStart=/usr/bin/node ember-jitsi/invite/server.mjs
+# SIGTERM 只给主进程:它让每个 bot 散会离开;超时后 systemd 再整组 SIGKILL
+KillMode=mixed
+TimeoutStopSec=45
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

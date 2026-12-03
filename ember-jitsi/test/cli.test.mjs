@@ -17,7 +17,7 @@ test('parseArgs: values and validation', () => {
   assert.deepEqual(parseArgs([]), {});
   for (const bad of [
     ['--room'], ['--room', '--k', '2'], ['--k', '0'], ['--k', '21'], ['--k', '1.5'], ['--k', 'x'],
-    ['--room', 'bad room'], ['--room', '房间'], ['--room', 'x'.repeat(65)], ['--asr', 'whisper'],
+    ['--room', 'bad room'], ['--room', '房间'], ['--room', 'x'.repeat(65)], ['--asr', 'vosk'],
     ['--url', 'ftp://x'], ['--url', 'not a url'], ['--bogus'],
   ]) assert.throws(() => parseArgs(bad), UsageError, JSON.stringify(bad));
 });
@@ -122,7 +122,8 @@ test('ASR off: `off` is an alias of `none` (flag and env), no ASR object, no Das
   assert.equal(asrKindOf(' OFF '), 'none');
   assert.equal(asrKindOf('none'), 'none');
   assert.equal(asrKindOf('dashscope'), 'dashscope');
-  assert.throws(() => asrKindOf('whisper'), UsageError);
+  assert.throws(() => asrKindOf('vosk'), UsageError);
+  assert.equal(asrKindOf('whisper'), 'whisper');
   assert.equal(parseArgs(['--room', 'r', '--asr', 'off']).asr, 'none');
   assert.throws(() => parseArgs(['--room', 'r', '--asr', 'qwen']), UsageError);
   assert.equal(await asrFromEnv(asrKindOf('off'), {}), null, 'no DashScope key and still no error');

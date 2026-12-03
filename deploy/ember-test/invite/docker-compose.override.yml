@@ -1,0 +1,8 @@
+# ember-invite:把宿主机的 unix socket 目录只读挂进 Jitsi web 容器,给 custom-meet.conf 里的 nginx 反代用。
+# 不发布任何新端口(ember-docker-guard 和 ufw 不变)。由 install.sh 拷到 /opt/jitsi/docker-compose.override.yml。
+# 用 unix socket 而不是 host.docker.internal / 网桥 IP:容器 → 宿主机的 TCP 要过宿主机 INPUT 链,ufw 缺省拒绝,
+# 走 TCP 就得加 ufw 规则;socket 不经过网络栈,邀请服务也就不必监听 127.0.0.1 以外的地址。
+services:
+    web:
+        volumes:
+            - /var/lib/ember-invite/sock:/ember-invite:ro

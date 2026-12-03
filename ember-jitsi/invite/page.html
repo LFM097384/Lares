@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>邀请炉灵进会议</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; background: #f6f3ef; color: #2b2622; margin: 0; }
+  main { max-width: 34rem; margin: 3rem auto; background: #fff; border-radius: 12px; padding: 1.6rem 1.8rem; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+  h1 { font-size: 1.4rem; margin: 0 0 .3rem; }
+  p.sub { color: #6b625a; margin: 0 0 1.2rem; font-size: .92rem; line-height: 1.5; }
+  label { display: block; font-weight: 600; margin: 1rem 0 .35rem; }
+  input, select { width: 100%; box-sizing: border-box; padding: .6rem .7rem; font-size: 1rem; border: 1px solid #cfc6bd; border-radius: 8px; }
+  .hint { color: #8a8077; font-size: .82rem; margin-top: .25rem; }
+  .row { display: flex; gap: .7rem; margin-top: 1.4rem; }
+  button { flex: 1; padding: .7rem; font-size: 1rem; border-radius: 8px; border: 0; cursor: pointer; }
+  #invite { background: #c2571a; color: #fff; }
+  #leave { background: #ece6e0; color: #2b2622; }
+  button:disabled { opacity: .55; cursor: progress; }
+  #status { margin-top: 1.2rem; padding: .8rem .9rem; border-radius: 8px; background: #f3efe9; white-space: pre-line; line-height: 1.55; min-height: 1.2rem; }
+  #status.ok { background: #e7f4e8; } #status.err { background: #fbe9e7; }
+  ol { padding-left: 1.2rem; color: #4a423b; font-size: .9rem; line-height: 1.6; }
+  code { background: #f3efe9; padding: 0 .25rem; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🔥 邀请炉灵进 Jitsi 会议</h1>
+  <p class="sub">炉灵是会议 AI 助手:只转写在聊天里发了「@炉灵 同意」的人的发言,纪要不带名字,要多人批准后才公开。<br>只能邀请到本服务器 <code>{{JITSI_URL}}</code> 上的会议。</p>
+  <form id="f" autocomplete="off">
+    <label for="room">会议房间名或会议链接</label>
+    <input id="room" name="room" required maxlength="300" placeholder="例如 my-meeting 或 {{JITSI_URL}}/my-meeting">
+    <div class="hint">房间名只支持字母、数字和 - _ .</div>
+    <label for="code">邀请码</label>
+    <input id="code" name="code" type="password" required maxlength="200" placeholder="向管理员要">
+    <label for="lang">会议语言</label>
+    <select id="lang" name="lang">
+      <option value="auto">自动</option>
+      <option value="zh">中文</option>
+      <option value="en">English</option>
+    </select>
+    <div class="row">
+      <button id="invite" type="submit">邀请</button>
+      <button id="leave" type="button">让炉灵离开</button>
+    </div>
+  </form>
+  <div id="status" role="status" aria-live="polite"></div>
+  <ol>
+    <li>先在另一个标签页里打开会议:<code>{{JITSI_URL}}/房间名</code></li>
+    <li>在这里填房间名和邀请码,点「邀请」,等十几秒,参会者列表里会出现「炉灵」</li>
+    <li>想被记录的人在会议聊天里发 <code>@炉灵 同意</code>,然后正常说话</li>
+    <li>其他命令:<code>@炉灵 帮助</code>、<code>@炉灵 问 刚才说了什么</code>、<code>@炉灵 结束</code></li>
+  </ol>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
