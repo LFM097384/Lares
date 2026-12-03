@@ -22,6 +22,8 @@ export { createDeepSeekLLM, parseJSON, chatJSON } from './core/gate/llm.mjs';
 export { NOTICE } from './core/gate/gate.mjs';
 export { hasToneMarker } from './core/gate/l3.mjs';
 export { checkPort, PORT_EVENTS } from './port.mjs';
+export { consentFromEnv, DEFAULT_CONSENT } from './agent/consent.mjs';
+import { consentFromEnv } from './agent/consent.mjs';
 import { checkPort } from './port.mjs';
 
 /**
@@ -30,7 +32,8 @@ import { checkPort } from './port.mjs';
  * @param {{chat(messages, opts): Promise<{text}>}|null} [o.llm]  null = 全确定性 mock 路径
  * @param {object|null} [o.asr]        ASR provider(open({identity,onFinal,…}));null = 不转写(只收 message)
  * @param {string|null} [o.memoryDir]  文件记忆目录;null = 内存记忆
- * @param {{k?: number, convenerId?: string, scopeId?: string}} [o.policy]
+ * @param {{k?: number, convenerId?: string, scopeId?: string, consent?: boolean}} [o.policy]
+ *   consent(TEMPORARY,缺省 = EMBER_CONSENT,未设 = off):false = 每个在场的人都算已同意、k 缺省 1;true = 原来的逐人同意闸门
  *   k:放行门槛(缺省 = min(n, ⌈n/2⌉+1));convenerId:只有它能 end(缺省第一个进来的人);scopeId:记忆作用域(如圈 id)
  * 可选注入:memory / skills / log / emit / clock / onEnded(receipt) / sessionOpts(ingestOpts、asrOpts 等)
  *   autoLeave(缺省 true):会话自己结束(convener end / 最后一人离开)后 leaveDelayMs(300)再 port.leave(),留时间把 ended 送出去
@@ -38,6 +41,9 @@ import { checkPort } from './port.mjs';
 export async function createEmber({ port, llm = null, asr = null, memoryDir = null, policy = {}, memory, skills, log = () => {}, emit = () => {}, clock, onEnded, sessionOpts = {}, autoLeave = true, leaveDelayMs = 300 } = {}) {
   checkPort(port);
   const scopeId = policy.scopeId ?? null;
+  // TEMPORARY(见 agent/consent.mjs):policy.consent 未给 → 读 EMBER_CONSENT,缺省 off。port 可选实现 setConsent(on) 来切换公告 / 回复文案。
+  const consent = typeof policy.consent === 'boolean' ? policy.consent : consentFromEnv(process.env);
+  try { port.setConsent?.(consent); } catch { /* */ }
   let session = null;
   const mem = memory ?? await openMemory({ dir: memoryDir, circleId: scopeId, roster: () => session?.rosterFn() ?? [], log });
   const sk = skills ?? await loadSkills(undefined, { log });
@@ -47,7 +53,7 @@ export async function createEmber({ port, llm = null, asr = null, memoryDir = nu
   const done = new Promise((r) => { resolveDone = r; });
   session = new EmberSession({
     scopeId, selfId: port.selfId, isHuman: (id) => (typeof port.isHuman === 'function' ? port.isHuman(id) : true),
-    llm, asr, memory: mem, skills: sk, k: policy.k ?? null, convenerId: policy.convenerId ?? null, log, emit,
+    llm, asr, memory: mem, skills: sk, k: policy.k ?? null, convenerId: policy.convenerId ?? null, log, emit, consent,
     ...(clock ? { clock } : {}),
     transport: {
       broadcast: (obj) => port.send(obj),

@@ -31,7 +31,7 @@ async function start(t, { k = 2 } = {}) {
   const logs = [];
   const events = [];
   const bot = await runEmberJitsi({
-    room: 't', bridge, llm: null, asr, memoryDir, k, env: {},
+    room: 't', bridge, llm: null, asr, memoryDir, k, env: { EMBER_CONSENT: 'on' }, // 原逐人同意流程
     log: (m) => logs.push(String(m)), emit: (e) => events.push(e),
     sessionOpts: { ingestOpts: { batchMs: 20 } },
   });

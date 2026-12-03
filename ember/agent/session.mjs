@@ -17,6 +17,7 @@ import { parseJSON } from '../core/gate/llm.mjs';
 import { createIngestGate, stripPseudonyms } from './ingest_gate.mjs';
 import { SpeakerAsr } from './asr.mjs';
 import { ROUTER_PROMPT, heuristicRoute } from './skills.mjs';
+import { consentFromEnv } from './consent.mjs';
 
 export const AGENT_NAME = '炉灵'; // 炉火之灵;英文名 Ember
 export const AGENT_NAME_EN = 'Ember';
@@ -57,8 +58,10 @@ export class EmberSession {
   constructor({
     scopeId = null, selfId, transport, isHuman = () => true, asr = null, llm = null, memory, skills = new Map(), k = null, convenerId = null,
     clock = () => Date.now(), log = () => {}, emit = () => {}, ingestOpts = {}, onEnded = () => {}, asrOpts = {},
+    consent = consentFromEnv(), // TEMPORARY:缺省 off(见 ./consent.mjs);true = 原来的逐人同意闸门
   }) {
     Object.assign(this, { scopeId, selfId, isHumanFn: isHuman, transport, asrProvider: asr, memory, skills, kOpt: Number.isInteger(k) && k >= 1 ? k : null, clock, log, emit, onEnded, asrOpts });
+    this.consent = consent !== false;
     this.sid = randomUUID();
     this.present = new Map(); // id → {name, joinedAt}
     this.acked = new Map(); // id → pubKey(原始 b64,会话内钉住,离房即忘)
@@ -91,6 +94,8 @@ export class EmberSession {
   }
 
   isHumanId(id) { return anyId(id) && id !== this.selfId && this.isHumanFn(id) !== false; }
+  /// 算不算已同意。consent on:只有发过 ack 的人。TEMPORARY consent off:每个在场的真人都算(仍过 IngestGate 去名)。
+  consented(id) { return this.consent ? this.acked.has(id) : this.present.has(id) && this.isHumanId(id); }
 
   // ── 生命周期 ──
   start() {
@@ -102,6 +107,7 @@ export class EmberSession {
 
   k() {
     if (this.kOpt) return this.kOpt;
+    if (!this.consent) return 1; // TEMPORARY consent off:缺省任何一位参会者批准即放行
     const n = Math.max(1, this.acked.size);
     return Math.min(n, Math.ceil(n / 2) + 1);
   }
@@ -109,8 +115,9 @@ export class EmberSession {
   stateMsg() {
     return {
       t: 'state', sid: this.sid, k: this.k(),
-      members: [...this.present].map(([id, p]) => ({ id, name: p.name ?? '', acked: this.acked.has(id) })),
+      members: [...this.present].map(([id, p]) => ({ id, name: p.name ?? '', acked: this.consented(id) })),
       convenerId: this.convenerId, active: this.active && !this.ended,
+      ...(this.consent ? {} : { consent: false }), // consent on 时消息与原来逐字节相同
     };
   }
   publishState() { if (!this.ended) this._bc(this.stateMsg()); }
@@ -142,7 +149,7 @@ export class EmberSession {
 
   /// 音频帧:未 ack 的直接丢(不进 VAD、不送 ASR)
   onAudio(id, data, sampleRate, channels) {
-    if (this.ended || !this.acked.has(id) || !this.asrProvider) { if (!this.acked.has(id)) this.counts.droppedUnackedFrames += 1; return; }
+    if (this.ended || !this.consented(id) || !this.asrProvider) { if (!this.consented(id)) this.counts.droppedUnackedFrames += 1; return; }
     let s = this.speakers.get(id);
     if (!s) {
       s = new SpeakerAsr({ asr: this.asrProvider, identity: id, log: this.log, onFinal: (who, text) => this.onTranscript(who, text), ...this.asrOpts });
@@ -153,7 +160,7 @@ export class EmberSession {
 
   /// ASR 定稿(原话)→ 立刻进 IngestGate;本函数之外没有原话的引用
   onTranscript(id, text) {
-    if (this.ended || !this.acked.has(id)) return;
+    if (this.ended || !this.consented(id)) return;
     if (this.ingest.utterance(id, text) > 0) this.counts.utterances += 1;
   }
 
@@ -182,7 +189,7 @@ export class EmberSession {
     }
   }
 
-  _needAcked(from, op) { if (!this.acked.has(from)) { this._err(from, op, 'not_acked'); return false; } return true; }
+  _needAcked(from, op) { if (!this.consented(from)) { this._err(from, op, 'not_acked'); return false; } return true; }
 
   _ack(from, msg) {
     let raw;
@@ -345,6 +352,8 @@ export class EmberSession {
     const nonce = msg.nonce;
     if (typeof nonce !== 'string' || !nonce || nonce.length > 256) return this._err(from, 'approve', 'bad_nonce');
     const pub = this.acked.get(from);
+    // consent off:ack 只用来钉住签名公钥(聊天 port 在批准前自动补发);consent on 时 _needAcked 已保证有
+    if (!pub) return this._err(from, 'approve', 'not_acked');
     const m = approvalMessage({ sid: this.sid, draftId: d.draftId, draftHash: d.draftHash, nonce });
     if (!verifyEd25519(pub, m, msg.sig)) return this._err(from, 'approve', 'bad_sig');
     if (this.nonces.has(nonce)) return this._err(from, 'approve', 'replay');

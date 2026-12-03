@@ -145,7 +145,7 @@ test('ASR off end-to-end (FakeBridge): join, announcement, consent, ask, partici
   const memoryDir = mkdtempSync(path.join(os.tmpdir(), 'ember-jitsi-asr-off-'));
   const bridge = new FakeBridge();
   const events = [];
-  const bot = await runEmberJitsi({ room: 't', bridge, llm: null, memoryDir, env: {}, asrKind: asrKindOf('off'), log: () => {}, emit: (e) => events.push(e) });
+  const bot = await runEmberJitsi({ room: 't', bridge, llm: null, memoryDir, env: { EMBER_CONSENT: 'on' }, asrKind: asrKindOf('off'), log: () => {}, emit: (e) => events.push(e) });
   try {
     assert.equal(bridge.joins, 1);
     assert.ok(events.some((e) => e.ev === 'ready' && e.asr === 'none'), 'ready reports asr none');

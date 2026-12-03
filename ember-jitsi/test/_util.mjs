@@ -2,6 +2,9 @@
 import { readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
+// 测试里公开聊天不限速(生产缺省 3 s 一条,见 commands.mjs chatIntervalFromEnv)
+process.env.EMBER_CHAT_INTERVAL_MS ??= '0';
+
 export const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 export async function until(fn, ms = 5000, what = 'condition') {
   const t0 = Date.now();

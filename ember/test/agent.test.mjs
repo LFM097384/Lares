@@ -23,13 +23,14 @@ const RAW = {
   u_bob: '李秀梅这里补充一句，我们可以下周先在小范围跑一下。',
 };
 
-async function setup({ llm = null, people = [ALICE, BOB], script = RAW, k = null, memDir = null, ingestOpts = {} } = {}) {
+async function setup({ llm = null, people = [ALICE, BOB], script = RAW, k = null, memDir = null, ingestOpts = {}, consent = true } = {}) {
+  // 这组测试钉住原来的同意闸门(EMBER_CONSENT=on);TEMPORARY 缺省 off 的行为见文件末尾的 consent off 测试
   const room = new FakePort(people);
   const asr = new MockAsr({ script: (id) => script[id] ?? '没听清', quietMs: 60, connectMs: 0 });
   const dir = memDir ?? mkdtempSync(path.join(os.tmpdir(), 'anon-agent-'));
   const ended = [];
   const bot = await createEmber({
-    port: room, asr, llm, memoryDir: dir, policy: { k, scopeId: 'c_test' }, log: () => {}, emit: (e) => { if (e.ev === 'ended') ended.push(e); },
+    port: room, asr, llm, memoryDir: dir, policy: { k, scopeId: 'c_test', consent }, log: () => {}, emit: (e) => { if (e.ev === 'ended') ended.push(e); },
     leaveDelayMs: 0, sessionOpts: { ingestOpts: { batchMs: 50, ...ingestOpts }, asrOpts: { hangoverMs: 200 } },
   });
   await bot.start();
@@ -337,4 +338,49 @@ test('记忆接口:filememory 后端,remember/recall/list/retract', async () => 
     assert.equal((await m.list()).length, 0);
     assert.ok(readdirSync(dir).length > 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ── TEMPORARY:consent off(EMBER_CONSENT 缺省)──
+test('consentFromEnv:缺省 off;on|1|true|yes 开;off|0|false|no 关', async () => {
+  const { consentFromEnv, DEFAULT_CONSENT } = await import('../index.mjs');
+  assert.equal(DEFAULT_CONSENT, false, 'TEMPORARY 缺省 off');
+  assert.equal(consentFromEnv({}), false);
+  for (const v of ['on', 'ON', '1', 'true', 'yes']) assert.equal(consentFromEnv({ EMBER_CONSENT: v }), true, v);
+  for (const v of ['off', '0', 'false', 'no', '']) assert.equal(consentFromEnv({ EMBER_CONSENT: v }), false, v);
+});
+
+test('consent off:没人 ack 也转写、能问;state 全员 acked + consent:false;k 缺省 1,一人批准即放行', async () => {
+  const { room, asr, agent, bot, cleanup } = await setup({ consent: false });
+  try {
+    const st0 = room.last('state');
+    assert.equal(st0.consent, false);
+    assert.deepEqual(st0.members.map((m) => m.acked), [true, true]);
+    assert.equal(st0.k, 1);
+    await speak(room, BOB.id);
+    await until(() => asr.sessions >= 1);
+    assert.equal(agent.counts.droppedUnackedFrames, 0);
+    await until(() => agent.ingest.metrics().utterances >= 1);
+    await agent.onMessage(BOB.id, { t: 'ask', q: '刚才说了什么?' });
+    assert.ok(room.last('answer')?.a, '未 ack 也能问');
+    await agent.onMessage(ALICE.id, { t: 'ask', q: '帮我出一份会议纪要' });
+    const draft = room.last('draft').draft;
+    assert.equal(draft.k, 1);
+    // 批准仍要签名:没钉公钥 → not_acked;ack 只用来钉公钥
+    const b = client(BOB.id);
+    await agent.onMessage(BOB.id, b.approve(st0, draft));
+    assert.equal(room.last('error').code, 'not_acked');
+    room.msg(BOB.id, { t: 'ack', pubKey: b.pubKey });
+    await agent.onMessage(BOB.id, b.approve(room.last('state'), draft));
+    assert.ok(room.last('released'), 'k=1:一人批准即放行');
+    await bot.stop();
+  } finally { cleanup(); }
+});
+
+test('consent on:state 消息没有 consent 字段(与原来逐字节相同)', async () => {
+  const { room, bot, cleanup } = await setup({ consent: true });
+  try {
+    assert.ok(!('consent' in room.last('state')));
+    assert.deepEqual(Object.keys(room.last('state')), ['t', 'sid', 'k', 'members', 'convenerId', 'active']);
+    await bot.stop();
+  } finally { cleanup(); }
 });

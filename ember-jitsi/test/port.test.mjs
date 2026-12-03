@@ -6,7 +6,7 @@ import { FakeBridge, tick } from './_util.mjs';
 
 function setup(opts = {}) {
   const bridge = new FakeBridge();
-  const port = jitsiPort(bridge, opts);
+  const port = jitsiPort(bridge, { consent: true, chatIntervalMs: 0, ...opts }); // 旧用例 = EMBER_CONSENT=on
   const ev = [];
   for (const k of ['joined', 'left', 'name', 'message', 'disconnected', 'audio']) port.on(k, (...a) => ev.push([k, ...a]));
   return { bridge, port, ev };
