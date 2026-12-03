@@ -95,6 +95,7 @@ test('cleanText / toSimplified / whisperLangOf', () => {
   assert.equal(cleanText(' [BLANK_AUDIO] 你好  世界 (music) '), '你好 世界');
   assert.equal(toSimplified('我們說這個會議的預算報告'), '我们说这个会议的预算报告');
   assert.equal(toSimplified('Hello 123'), 'Hello 123');
+  assert.equal(toSimplified('項目的截止日期,測試環境'), '项目的截止日期,测试环境');
   assert.equal(whisperLangOf(undefined), 'auto');
   assert.equal(whisperLangOf('ZH'), 'zh');
   assert.equal(whisperLangOf('en'), 'en');

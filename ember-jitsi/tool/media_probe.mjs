@@ -8,6 +8,6 @@ await a.join();
 const b = new JitsiBrowserBridge({ url, room, name: 'B', fakeAudioWav: process.argv[2] || null });
 await b.join(); await b.addMic();
 await new Promise(r => setTimeout(r, 10000));
-const rtc = (x) => x.page.evaluate(async () => { const r = []; for (const pc of window.__pcs) { const st = await pc.getStats(); st.forEach(s => { if (s.type === 'inbound-rtp' || s.type === 'outbound-rtp') r.push(`${s.type}:${s.kind}:${s.bytesReceived ?? s.bytesSent}`); }); r.push(`ice=${pc.iceConnectionState}`); } return r.join(' '); });
+const rtc = (x) => x.page.evaluate(async () => { const r = []; for (const pc of window.__pcs) { const st = await pc.getStats(); st.forEach(s => { if (s.type === 'inbound-rtp' || s.type === 'outbound-rtp') r.push(`${s.type}:${s.kind}:${s.bytesReceived ?? s.bytesSent}`); }); const byId = new Map(); st.forEach(s => byId.set(s.id, s)); st.forEach(s => { if (s.type === 'transport' && s.selectedCandidatePairId) { const rc = byId.get(byId.get(s.selectedCandidatePairId)?.remoteCandidateId); if (rc) r.push(`pair=${rc.address ?? rc.ip}:${rc.port}/${rc.protocol}/${rc.candidateType}`); } }); r.push(`ice=${pc.iceConnectionState}`); } return r.join(' '); });
 console.log('A(receiver)', await rtc(a)); console.log('B(sender)', await rtc(b)); console.log('loud frames at A', loud);
 await b.leave(); await a.leave();

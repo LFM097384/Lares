@@ -6,7 +6,8 @@
 
 - 在 Linux 上跑 `ember/`、`ember-meet/`、`ember-jitsi/`、`ember-zoom/` 等包的测试;
 - 在 Xvfb 虚拟显示 + PulseAudio 虚拟声卡里跑有头 Chromium,做 Teams 网页会议实测(`ember-meet`);
-- 自托管一个 Jitsi Meet(仅 IP、自签证书,`/opt/jitsi`)做 `ember-jitsi` 的实况测试,见下文「自建 Jitsi」。
+- 自托管一个 Jitsi Meet(仅 IP、自签证书,`/opt/jitsi`)做 `ember-jitsi` 的实况测试,见下文「自建 Jitsi」;
+- 本地 whisper.cpp 语音识别(`ember-whisper`)和邀请页 https://107.173.80.39/ember/(`ember-invite`),见「怎么邀请炉灵进 Jitsi 会议」。
 
 | 项 | 值 |
 |---|---|
@@ -138,31 +139,83 @@ docker compose down               # 拆掉容器和网络(配置卷 .jitsi-meet-
    以后就算有人在 compose 里多发布一个端口,外面也连不上。查看:`iptables -S DOCKER-USER; iptables -S EMBER-GUARD`。
 3. 没动 ufw 规则、没动 sshd;22 端口不经过 Docker,不受影响。IPv6 上 Docker 只发布了同样的 80/443/10000(ufw v6 也放行这三个),未加 ip6tables 兜底。
 
+### 怎么邀请炉灵进 Jitsi 会议
+
+给普通参会者的步骤(只能邀请进**本服务器**上的会议):
+
+1. 浏览器打开 **https://107.173.80.39/ember/**(自签证书:点「高级 → 继续前往」)。只输 `/ember` 也行,会 301 到 `/ember/`。
+2. 「会议房间名或会议链接」填房间名(如 `my-meeting`),或整条链接 `https://107.173.80.39/my-meeting`。
+   房间名只能用字母、数字和 `- _ .`,最长 64 字符;别的服务器(如 meet.jit.si)的链接会被拒绝。
+3. 「邀请码」填管理员给的码;「会议语言」一般选「中文」(也可「自动」/English),点「邀请」。几秒后(实测 3 s)炉灵出现在参会者列表,并在聊天里发一条入会公告。
+4. 自己用浏览器进同一个会议:`https://107.173.80.39/<房间名>`,填显示名,开麦正常说话即可。
+   **不用发「同意」**:现在缺省 `EMBER_CONSENT=off`,在场的人都视为已同意,发言直接转写(转写进账本前去掉人名)。
+5. 在会议聊天里 @ 它(私信给炉灵不用 @):
+   - `@炉灵 问 刚才定了什么?` —— 回答发在公开聊天;
+   - `@炉灵 纪要` —— 纪要草稿私信给每位参会者;`@炉灵 批准 D1` —— 够 1 人批准就在聊天里公开放行;
+   - `@炉灵 结束` —— 散会回执,炉灵离会,会中账本清空;`@炉灵 帮助` —— 命令列表(私信回给你)。
+6. 也可以回到邀请页点「让炉灵离开」(同样要填房间名和邀请码)。会里没有真人超过 2 分钟它会自己走,最长在会 180 分钟。
+
+限制:同时最多 **2 个** bot(第 3 个返回「忙」);同一来源 10 分钟内错码 5 次就锁 10 分钟(全局 30 次)。
+
+**管理员**:邀请码在 `/etc/ember/invite.env`(root,600,`EMBER_INVITE_CODE=…`),查看:`ssh ember-test 'sudo cat /etc/ember/invite.env'`;
+改码后 `systemctl restart ember-invite`。服务:`ember-invite.service`(`ember-jitsi/invite/server.mjs`,unix socket 给 Jitsi web 容器里的 nginx 反代,
+`deploy/ember-test/invite/install.sh` 安装,`custom-meet.conf` 里 `absolute_redirect off;` 让 `/ember` 的 301 用相对地址),日志 `journalctl -u ember-invite`。
+想恢复旧的同意闸门(只转写发过 `@炉灵 同意` 的人、回答只私信):在 `/etc/ember/ember.env` 加 `EMBER_CONSENT=on`,再 `systemctl restart ember-invite`。
+
+### 本地语音识别(whisper.cpp)
+
+| 项 | 值 |
+|---|---|
+| 版本 | whisper.cpp **v1.9.6**(`/opt/whisper/src`,`deploy/ember-test/whisper/build.sh` 编译,OpenBLAS 版 `build-blas`) |
+| 服务 | `ember-whisper.service`:`whisper-server --host 127.0.0.1 --port 8178 -t 4 -m /opt/whisper/models/ggml-base.bin -l auto -sns`,只听本机 |
+| 模型 | 在用 **ggml-base**;`/opt/whisper/models` 里还有 small、small-q5_1、large-v3-turbo-q5_0(备用) |
+| 语言 | 服务端 `-l auto`;bot 每次请求带语言(`--whisper-lang` / `EMBER_WHISPER_LANG`,auto/zh/en,邀请页的「会议语言」),zh 时加简体提示词,结果再繁→简 |
+| 切分 | bot 侧能量 VAD:静音 700 ms 断句,单段最长 15 s;按段长自适应 `audio_ctx` |
+
+速度(2026-12-03,`deploy/ember-test/whisper/bench.sh`,4 线程,自适应 audio_ctx,SAPI 合成的 8–15 s 中英文片段,RTF = 识别耗时 / 音频时长):
+
+| 模型 | RTF(en1 / zh1 / en2 / zh2) | 常驻内存 | 中文质量 |
+|---|---|---|---|
+| **base**(在用) | 0.21 / 0.19 / 0.15 / 0.18 | ~265 MB | 偶有同音错字(倾→轻、栋→洞) |
+| small-q5_1 | 0.52 / 0.49 / 0.57 / 0.54 | ~385 MB | 更准 |
+| small | 0.51 / 0.53 / 0.47 / 0.50 | ~670 MB | 同 small-q5_1 |
+| large-v3-turbo-q5_0 | 1.98 / 1.95 / 1.98 / 1.68 | ~790 MB | 最准,但比实时慢,不可用 |
+| base,固定 audio_ctx=1500 | 0.29 / 0.43 / 0.33 / 0.33 | ~265 MB | 同 base(自适应快约 2 倍) |
+
+实况里 base 每段 4–8 s 音频用 1.5–2.2 s(RTF 0.26–0.38,含排队)。重跑:`sudo bash deploy/ember-test/whisper/bench.sh "build-blas base adapt" "build-blas small-q5_1 adapt"`(另起 8179 端口,不影响服务)。
+
+换模型 / 重启:改 `/etc/systemd/system/ember-whisper.service` 里的 `-m`,然后 `systemctl daemon-reload && systemctl restart ember-whisper`;
+状态 `systemctl status ember-whisper`,日志 `journalctl -u ember-whisper`。4 vCPU 上 small 也能跑实时,但同时 2 个 bot 时余量小,所以缺省 base。
+
 ### ember-jitsi 实况测试(重跑)
 
 以 `ember` 在 `/opt/lares` 里:
 
 ```bash
-bash deploy/ember-test/jitsi-live.sh                  # 随机房间 ember-live-xxxxxxxx
-bash deploy/ember-test/jitsi-live.sh --room my-test   # 其余参数传给 ember-jitsi/tool/live-selfhost.mjs
+bash deploy/ember-test/jitsi-live.sh                                 # 纯文字(--asr off),随机房间
+bash deploy/ember-test/jitsi-live.sh --asr whisper                   # 本地 whisper,缺省 consent off:不发「同意」,回答公开,旁听者也转写
+bash deploy/ember-test/jitsi-live.sh --asr whisper --consent on      # 旧行为:先「@炉灵 同意」,旁听者不同意 → 不转写(负向检查)
+# 其余参数传给 ember-jitsi/tool/live-selfhost.mjs:--room my-test --speak-sec 90 --whisper-lang zh …
 ```
 
-它会:从 `/etc/ember/ember.env` 加载 DeepSeek env(丢掉任何 `*DASHSCOPE*` 变量)、设 `EMBER_JITSI_ASR=off`、`EMBER_JITSI_INSECURE_TLS=1`,
-在 `xvfb-run` 里先起模拟真人「测试用户」(Playwright Chromium,纯文字)进房间,再起炉灵 bot,然后在聊天里依次发
-`@炉灵 同意`、`@炉灵 问 刚才大家讨论了什么?`、`@炉灵 结束`,检查 5 项:
+它会:从 `/etc/ember/ember.env` 加载 DeepSeek env(丢掉任何 `*DASHSCOPE*` 变量)、设 `EMBER_JITSI_INSECURE_TLS=1`,在 `xvfb-run` 里起模拟真人「测试用户」
+(Playwright Chromium)进房间,再起炉灵 bot。whisper 模式下「测试用户」的假麦循环播放 **中文**会议发言 `.data/ember-meet/speaker.wav`
+(Windows 上 `pwsh -File ember-meet/sim/make-wav.ps1`,缺省 `-Lang zh`,SAPI Huihui,约 34 s,虚构「星河项目」、12 月 20 日截止、预算八万元;
+scp 到服务器同路径并 `chown ember`),第二个模拟用户「旁听者」播放英文 `/opt/whisper/bench/neg.wav`。检查项:
 
-(a) 炉灵出现在参会者列表 (b) 入会公告 (c) 同意回执「已同意 1 人」 (d) DeepSeek 生成的私信回答 (e) 散会回执、bot 离会退出 0、测试用户离会。
+(a) 炉灵在参会者列表 (b) 入会公告 (c) 同意回执「已同意 1 人」(仅 consent on) (f) 测试用户的话被 whisper 转写且内容对 (m) 媒体走通(ICE、RTP 字节、经 JVB UDP 10000)
+(d) `@炉灵 问 …` 的 DeepSeek 回答反映发言、不含人名(on:私信;off:公开) (h) 纪要 → 批准 D1 → 公开放行 (e) 散会、离会、退出 0
+(g) on:旁听者的音频到了 bot 但一句没转写;off:旁听者也被转写。
 
-结果在 `/opt/lares/.data/jitsi-live/<时间戳>/`:`summary.txt`(检查结果 + 元数据事件 + 聊天 + 运行日志,形似密钥的串打码)、
-`chat.log`、`events.jsonl`(bot stdout 元数据)、`bot.stderr.log`。全过退出 0,否则 1。2026-12-03 首跑 5/5 通过。
+结果在 `/opt/lares/.data/jitsi-live/<时间戳>/`:`summary.txt`(检查结果 + 事件 + 聊天 + 日志,形似密钥的串打码)、`chat.log`、`events.jsonl`、`bot.stderr.log`。全过退出 0。
 
 **已知限制**
 
-- **没有 ASR**:按规定不用 DashScope,bot 用 `--asr off` 跑,听得到音频但不转写,所以没有任何转写、账本为空,「问」只会回答「目前记录为空」之类,纪要也是空的。
-  以后要测语音,可以加本地 ASR(whisper.cpp 或 vosk)作为新的 `--asr` 种类,目前没做。
 - **自签证书**:浏览器要手动接受;bot 和模拟用户靠 `EMBER_JITSI_INSECURE_TLS=1` 接受。
-- 只测了聊天通道,没测媒体(ICE/UDP 10000)是否真通;需要时用 `node ember-jitsi/tool/media_probe.mjs`。
-- 无认证:任何人都能进任何房间。
+- 模拟用户和 JVB 在同一台机器上,选中的候选对是 docker 网内的 `172.18.0.x:10000/udp`。外网那条路用 Windows 上的探针测过(2026-12-03):
+  `$env:JITSI_URL='https://107.173.80.39'; $env:EMBER_JITSI_INSECURE_TLS='1'; node ember-jitsi/tool/media_probe.mjs x.wav` → 双方 `pair=107.173.80.39:10000/udp/srflx`、ICE connected、有 RTP 音频字节。
+- 无认证:任何人都能进任何房间(邀请 bot 要码,进会不要)。
+- `EMBER_CONSENT=off` 是**临时**缺省(见 `ember/agent/consent.mjs`)。
 
 ## 密钥 / 环境变量
 
