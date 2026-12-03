@@ -7,13 +7,19 @@
 // env:LARES_AI_LLM_BASE_URL / LARES_AI_LLM_API_KEY(或 LARES_AI_LLM_KEY)/ LARES_AI_LLM_MODEL(无 key → 确定性 mock 路径)
 //      EMBER_MEET_PROFILE  EMBER_MEET_HEADLESS=1  EMBER_MEMORY_DIR  EMBER_K  EMBER_SCOPE  EMBER_CONVENER_NAME
 //      EMBER_PLAYWRIGHT_DIR  EMBER_CHROMIUM_PATH(找 Playwright / Chromium,同 ember-jitsi)
+//      EMBER_CONSENT=on|off(TEMPORARY,缺省 off:人人都算已同意,见 ember/agent/consent.mjs)
+//      EMBER_MEET_DUMP=<dir>(排障:进会后每 20 s、以及聊天 / 字幕失败时存截图 + 可见控件 JSON + 字幕容器 HTML)
+//      EMBER_MEET_CAPTION_LANG=zh-CN|en-US|off(开字幕后尽力把会议口语语言设成它;缺省 zh-CN)
+//      EMBER_CHAT_INTERVAL_MS(聊天限速,缺省 3000)
+//   聊天真的不可用时,炉灵留在会里,把输出打到 stderr 并追加到 .data/ember-meet/outbox/<scope>.log
 // stdout:一行一个 JSON 元数据事件(ready / state / host / released / ended / error / exit),绝无会话文字。
 // stdin:{"cmd":"stop"} 或 SIGINT → 散会、离会、退出。退出码:0 正常;1 崩溃 / 连接断 / 被拒;2 参数。
 import path from 'node:path';
 import readline from 'node:readline';
 import { createHash } from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { createEmber, createDeepSeekLLM, AGENT_NAME } from '../ember/index.mjs';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { createEmber, createDeepSeekLLM, AGENT_NAME, consentFromEnv } from '../ember/index.mjs';
 import { meetPort } from './port.mjs';
 import { createDriver } from './driver.mjs';
 import { matchMeetingUrl, MeetUrlError } from './urls.mjs';
@@ -95,13 +101,24 @@ export async function runEmberMeet(o) {
     adapter, url: meeting.link, displayName: name, log,
     browser: { headless, profileDir, env },
     joinOpts: o.lobbyTimeoutSec ? { lobbyTimeoutMs: o.lobbyTimeoutSec * 1000 } : {},
+    dumpDir: o.dumpDir ?? (String(env.EMBER_MEET_DUMP ?? '').trim() || null),
+    captionLang: o.captionLang ?? (String(env.EMBER_MEET_CAPTION_LANG ?? '').trim() || 'zh-CN'),
   });
   driver.on('state', (s) => emit({ ev: 'state', state: String(s) }));
+  const consent = typeof o.consent === 'boolean' ? o.consent : consentFromEnv(env); // TEMPORARY 缺省 off
+  // 聊天不可用时的落盘出口:只有炉灵自己的(已过闸门、去名的)输出
+  const outboxFile = o.outboxFile !== undefined ? o.outboxFile : path.join(REPO, '.data', 'ember-meet', 'outbox', `${scopeId}.log`);
+  const outbox = outboxFile ? (text) => {
+    mkdirSync(path.dirname(outboxFile), { recursive: true });
+    appendFileSync(outboxFile, `--- ${new Date().toISOString()}\n${text}\n`);
+  } : null;
   const port = meetPort(driver, {
     log, selfName: name, platformLabel: adapter?.label ?? '会议',
     convenerName: o.convenerName ?? env.EMBER_CONVENER_NAME ?? null,
     onHost: (ev) => emit({ ev: 'host', ...ev }),
     meter: (m) => emit(m),
+    consent, outbox,
+    ...(o.chatIntervalMs !== undefined ? { chatIntervalMs: o.chatIntervalMs } : {}),
   });
   const llm = o.llm !== undefined ? o.llm : await llmFromEnv(env);
 
@@ -124,7 +141,7 @@ export async function runEmberMeet(o) {
 
   ember = await createEmber({
     port, llm, asr: null, memoryDir, memory: o.memory, skills: o.skills, log, emit,
-    policy: { k, convenerId: null, scopeId },
+    policy: { k, convenerId: null, scopeId, consent },
     onEnded: () => { setTimeout(() => stop(EXIT.OK), 300).unref?.(); },
     sessionOpts: o.sessionOpts ?? {}, autoLeave: false,
   });
@@ -134,7 +151,7 @@ export async function runEmberMeet(o) {
     stop(ember.session.ended || why === 'meeting_ended' ? EXIT.OK : EXIT.CRASH);
   });
   await ember.start();
-  emit({ ev: 'ready', platform: meeting.platform, selfId: port.selfId, llm: Boolean(llm), captions: driver.stats?.captionsEnabled ?? null, chat: driver.stats?.chatOpened ?? null, memory: ember.memory.kind, k: k ?? 'auto' });
+  emit({ ev: 'ready', platform: meeting.platform, selfId: port.selfId, llm: Boolean(llm), captions: driver.stats?.captionsEnabled ?? null, chat: driver.stats?.chatOpened ?? null, memory: ember.memory.kind, k: k ?? 'auto', consent });
   return { ember, port, driver, memoryDir, scopeId, stop, done };
 }
 

@@ -32,6 +32,16 @@
     <div role="menuitem" id="end-for-all">End meeting</div>
   </div>
   <div id="captions-host"></div>
+  <button id="cc-settings" class="hidden" aria-label="字幕设置">⚙</button>
+  <div id="cc-menu" role="menu" class="hidden"><div role="menuitem" id="spoken-item">更改口语</div></div>
+  <div id="lang-dialog" role="dialog" class="hidden">
+    <span>会议口语语言</span>
+    <button id="lang-combo" role="combobox" aria-haspopup="listbox">English (United States)</button>
+    <div id="lang-list" role="listbox" class="hidden">
+      <div role="option">English (United States)</div><div role="option">中文(简体)</div>
+    </div>
+    <button id="lang-update">更新</button>
+  </div>
   <div id="chat-pane" class="hidden">
     <div data-tid="message-pane-list-runway" id="chat-list"></div>
     <div data-tid="ckeditor" role="textbox" contenteditable="true" aria-label="Type a message" id="compose"></div>
@@ -49,7 +59,7 @@
   $('lang-item').onclick = () => toggle('submenu', true);
   let list = null;
   $('cc-item')?.addEventListener('click', () => {
-    toggle('menu', false); toggle('submenu', false);
+    toggle('menu', false); toggle('submenu', false); toggle('cc-settings', true);
     if (list) return;
     const w = document.createElement('div');
     w.setAttribute('data-tid', 'closed-caption-renderer-wrapper');
@@ -59,6 +69,30 @@
     $('captions-host').appendChild(w);
   });
   $('chat-button').onclick = () => toggle('chat-pane', true);
+  // ?chatInMore=1:工具栏没有聊天按钮,聊天在「更多」菜单里(中文菜单项「聊天」)
+  if (q.get('chatInMore') === '1') {
+    $('chat-button').remove();
+    const mi = document.createElement('div'); mi.setAttribute('role', 'menuitem'); mi.textContent = '聊天';
+    mi.onclick = () => { toggle('menu', false); toggle('chat-pane', true); };
+    $('menu').appendChild(mi);
+  }
+  // ?light=1:teams.live.com light-meetings 风格 —— 中文 aria-label,输入框是 textarea(placeholder「键入消息」),Enter 不发送,要点「发送」
+  if (q.get('light') === '1') {
+    const b = $('chat-button'); if (b) { b.removeAttribute('id'); b.setAttribute('aria-label', '显示对话'); b.textContent = ''; b.setAttribute('data-tid', 'toolbar-item-chat'); }
+    const ta = document.createElement('textarea'); ta.id = 'compose'; ta.setAttribute('placeholder', '键入消息');
+    $('compose').replaceWith(ta);
+    const send = document.createElement('button'); send.setAttribute('aria-label', '发送'); send.textContent = '➤';
+    ta.after(send);
+    send.onclick = () => { const text = ta.value.replace(/\n+$/, ''); if (text.trim()) { sent.push(text); addMsg('', text, true); } ta.value = ''; };
+  }
+  // 字幕口语语言:字幕设置 → 更改口语 → 对话框下拉 → 更新;?langLocked=1 下拉禁用(只有组织者能改)
+  window.__fxLang = 'en-US';
+  if (q.get('langLocked') === '1') $('lang-combo').setAttribute('aria-disabled', 'true');
+  $('cc-settings').onclick = () => toggle('cc-menu', true);
+  $('spoken-item').onclick = () => { toggle('cc-menu', false); toggle('lang-dialog', true); };
+  $('lang-combo').onclick = () => { if ($('lang-combo').getAttribute('aria-disabled') !== 'true') toggle('lang-list', true); };
+  for (const o of document.querySelectorAll('#lang-list [role="option"]')) o.onclick = () => { $('lang-combo').textContent = o.textContent; toggle('lang-list', false); };
+  $('lang-update').onclick = () => { window.__fxLang = /简体/.test($('lang-combo').textContent) ? 'zh-CN' : 'en-US'; toggle('lang-dialog', false); };
   $('hangup-button').onclick = () => toggle('leave-menu', true);
   $('leave-only').onclick = () => { window.__fxLog.left = true; toggle('stage', false); toggle('ended', true); };
   $('end-for-all').onclick = () => { window.__fxLog.endedForAll = true; };

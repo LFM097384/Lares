@@ -100,13 +100,74 @@ export const teamsAdapter = Object.freeze({
     return true;
   },
 
-  async openChat(page, { log = () => {} } = {}) {
+  /// 把会议字幕的「口语语言」设成 lang(缺省 zh-CN)。尽力而为:字幕设置 → 更改口语 / 语言和语音设置 → 下拉 → 更新。
+  /// 返回 {ok:true[, already]} 或 {ok:false, reason};失败时打一条中文日志请用户手动改。
+  async setCaptionLanguage(page, { lang = 'zh-CN', log = () => {}, stepMs = 300 } = {}) {
+    const labels = S.SPOKEN_LANGUAGE_LABELS[lang] ?? [lang];
+    const esc = () => page.keyboard.press('Escape').catch(() => {});
+    const manual = async (why) => {
+      await esc();
+      log(`teams: 没能自动把会议口语语言设成 ${labels[0]}(${why})。请会议组织者在「字幕设置 → 语言和语音设置」里把「会议口语语言」手动设为 ${labels[0]},否则中文发言的字幕会被当成英文识别、变成乱码。`);
+      return { ok: false, reason: why };
+    };
+    await ensureProbe(page);
+    let opened = false;
+    if (await clickFirst(page, S.CAPTION_SETTINGS, { timeoutMs: 2000 })) { await sleep(stepMs); opened = await clickFirst(page, S.SPOKEN_LANGUAGE_ITEM, { timeoutMs: 2000 }); }
+    if (!opened) {
+      await esc();
+      if (await clickFirst(page, S.MORE_BUTTON, { timeoutMs: 2000 })) {
+        await sleep(stepMs);
+        await clickFirst(page, S.LANGUAGE_MENU, { timeoutMs: 1500 });
+        await sleep(stepMs);
+        opened = await clickFirst(page, S.SPOKEN_LANGUAGE_ITEM, { timeoutMs: 1500 });
+      }
+    }
+    if (!opened) return manual('找不到字幕设置里的口语语言选项');
+    const dd = await waitVisible(page, S.SPOKEN_LANGUAGE_DROPDOWN, 3000);
+    if (!dd) return manual('设置对话框里没有口语语言下拉框');
+    const info = await dd.evaluate((el) => ({
+      select: el.tagName === 'SELECT',
+      disabled: Boolean(el.disabled) || el.getAttribute('aria-disabled') === 'true',
+      current: el.tagName === 'SELECT' ? (el.options[el.selectedIndex]?.text ?? '') : String(el.innerText || el.value || ''),
+      options: el.tagName === 'SELECT' ? [...el.options].map((o) => o.text) : [],
+    })).catch(() => null);
+    if (!info) return manual('读不出口语语言下拉框');
+    if (labels.some((l) => info.current.includes(l))) { await esc(); log(`teams: 会议口语语言已经是 ${info.current.trim()}`); return { ok: true, already: true }; }
+    if (info.disabled) return manual('口语语言下拉框是禁用的 —— 一般只有组织者能改');
+    let picked = false;
+    if (info.select) {
+      const index = info.options.findIndex((t) => labels.some((l) => t.includes(l)));
+      if (index >= 0) { await dd.selectOption({ index }).catch(() => {}); picked = true; }
+    } else {
+      try { await dd.click({ timeout: 3000 }); } catch { return manual('点不开口语语言下拉框'); }
+      await sleep(stepMs);
+      picked = await clickFirst(page, labels.map((l) => `[role="option"]:has-text("${l}")`), { timeoutMs: 2000 });
+    }
+    if (!picked) return manual(`下拉里没有 ${labels[0]}`);
+    await sleep(stepMs);
+    await clickFirst(page, S.SPOKEN_LANGUAGE_CONFIRM, { timeoutMs: 2000 }); // 有的版本选中即生效,没有确认按钮
+    log(`teams: 已把会议口语语言设为 ${labels[0]}`);
+    return { ok: true };
+  },
+
+  async openChat(page, { log = () => {}, stepMs = 250 } = {}) {
     await ensureProbe(page);
     // 面板收起时列表节点可能还在 DOM 里:以「输入框可见」为准
-    const present = async () => Boolean(await firstVisible(page, [S.CHAT.compose]));
+    const present = async () => Boolean(await firstVisible(page, S.COMPOSE));
     if (await present()) return true;
-    if (!await clickFirst(page, S.CHAT_BUTTON, { timeoutMs: 5000 })) { log('teams: 找不到聊天按钮(组织者可能关闭了会议聊天)'); return false; }
-    for (let i = 0; i < 20; i++) { if (await present()) return true; await sleep(250); }
+    // 工具栏会自动隐藏(light-meetings):先动一下鼠标把它叫出来
+    await page.mouse.move(600, 400).catch(() => {});
+    await page.mouse.move(640, 420).catch(() => {});
+    let how = null;
+    if (await clickFirst(page, S.CHAT_BUTTON, { timeoutMs: 5000 })) how = '工具栏';
+    else if (await clickFirst(page, S.MORE_BUTTON, { timeoutMs: 2000 })) {
+      await sleep(stepMs);
+      if (await clickFirst(page, S.CHAT_IN_OVERFLOW, { timeoutMs: 2000 })) how = '更多菜单';
+      else await page.keyboard.press('Escape').catch(() => {});
+    }
+    if (!how) { log('teams: 找不到聊天按钮(工具栏和「更多」菜单里都没有;组织者可能关闭了会议聊天。可设 EMBER_MEET_DUMP=<目录> 抓页面控件)'); return false; }
+    for (let i = 0; i < 20; i++) { if (await present()) { log(`teams: 已打开聊天(${how})`); return true; } await sleep(250); }
+    log(`teams: 点了聊天(${how})但没出现输入框`);
     return false;
   },
 
@@ -120,10 +181,10 @@ export const teamsAdapter = Object.freeze({
     return page.evaluate((sel) => window.__emberMeet.chat(sel), S.CHAT).catch(() => ({ present: false, items: [] }));
   },
 
-  /// 往会议聊天发一条。多行:Shift+Enter 换行,Enter 发送(Teams 编辑器的行为)
+  /// 往会议聊天发一条。多行:Shift+Enter 换行,Enter 发送(Teams 编辑器的行为);Enter 后输入框里还有字 → 点「发送」
   async sendChat(page, text) {
-    let box = await firstVisible(page, [S.CHAT.compose]);
-    if (!box) { await teamsAdapter.openChat(page); box = await waitVisible(page, [S.CHAT.compose], 5000); }
+    let box = await firstVisible(page, S.COMPOSE);
+    if (!box) { await teamsAdapter.openChat(page); box = await waitVisible(page, S.COMPOSE, 5000); }
     if (!box) throw new AdapterError('no_chat', '找不到聊天输入框');
     await box.click({ timeout: 3000 });
     const lines = String(text).split('\n');
@@ -132,6 +193,9 @@ export const teamsAdapter = Object.freeze({
       if (lines[i]) await page.keyboard.insertText(lines[i]);
     }
     await page.keyboard.press('Enter');
+    await sleep(200);
+    const rest = await box.evaluate((el) => String(el.value ?? el.innerText ?? '').trim()).catch(() => '');
+    if (rest && !await clickFirst(page, S.SEND_BUTTON, { timeoutMs: 1000 })) throw new AdapterError('send_failed', '按 Enter 和点「发送」都没发出去');
   },
 
   async participants(page) {

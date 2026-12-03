@@ -120,6 +120,23 @@ pwsh -File ember-meet/env/run-wsl.ps1 -Url "<Teams 会议链接>" [-Speaker]
 | `EMBER_MEET_PROFILE`、`EMBER_MEET_HEADLESS` | profile 目录；`1` = 无头 |
 | `EMBER_PLAYWRIGHT_DIR`、`EMBER_CHROMIUM_PATH` | 指定 Playwright / Chromium |
 | `EMBER_DESK_MEET_ENTRY`、`EMBER_DESK_MEET_ARGS` | ember-desk 覆盖入口 / 追加参数（JSON 数组） |
+| `EMBER_CONSENT` | `on` / `off`（**临时**，缺省 `off`）。见下面「临时：同意开关」 |
+| `EMBER_MEET_DUMP` | 排障目录。进会后每 20 s、以及聊天 / 字幕失败时写 `<时间>-<原因>.png`（截图）、`.controls.json`（可见按钮 / 输入框 / tab / 菜单项：tag、role、aria-label、data-tid、id、title、≤40 字的文字）、`.captions.html`（字幕容器 outerHTML，≤20 KB）。**里面有名字和原话**，放 `.data/` 下，用完删 |
+| `EMBER_MEET_CAPTION_LANG` | 开字幕后尽力把会议口语语言设成它（缺省 `zh-CN`；`off` = 不动）。改不了（一般只有组织者能改）时日志里会用中文请你手动把「会议口语语言」设为中文(简体) |
+| `EMBER_CHAT_INTERVAL_MS` | 聊天限速，两条之间至少这么多毫秒（缺省 3000）；长回复按行切成 ≤2000 字的若干段 |
+
+聊天真的不可用（找不到聊天按钮 / 输入框）时，炉灵**留在会里**照常工作，把每条（已过闸门、去名的）输出打到 stderr，并追加到 `.data/ember-meet/outbox/<scope>.log`。
+
+### 临时：同意开关（TEMPORARY，2026-12）
+
+用户决定「暂时把同意删掉」。`EMBER_CONSENT` 缺省 **off**：
+
+- 每个参会者都算已同意，所有人的字幕都进入账本（照样过 IngestGate 去名，查塔姆式规则不变：内容可以带出去，但不说是谁说的）。
+- `@炉灵 同意` 只回一句「现在不需要同意」；入会公告不再要求同意，改为说明每个人的发言都会被转写并去名。
+- 纪要放行缺省 k = 1（任何一位参会者批准即可）。
+- 点名炉灵（`@炉灵 …`、句中的 `@炉灵`、或以「炉灵」/「Ember」开头）但不是已知命令的消息，都当作「问 …」，走同一条 DeepSeek + 去名闸门路径，答案公开在聊天里。没人点名时炉灵不说话（入会公告和散会输出除外）。
+
+`EMBER_CONSENT=on` 恢复原来的逐人同意流程，行为与之前完全相同。撤销这个临时决定：把 `ember/agent/consent.mjs` 里的 `DEFAULT_CONSENT` 改回 `true`。
 
 ### 测试
 

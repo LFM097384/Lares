@@ -2,11 +2,12 @@
 // 字幕 → port 'transcript' 事件 → 只收已同意的人;聊天命令 → Ember 消息;Ember 输出 → 公开聊天(访客没有私信)。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { checkPort } from '../../ember/port.mjs';
-import { meetPort, meetUserId, announceText } from '../port.mjs';
+import { meetPort, meetUserId, announceText, announceNoConsent } from '../port.mjs';
+import { NO_CONSENT_NEEDED } from '../../ember-jitsi/commands.mjs';
 import { runEmberMeet, parseArgs, resolveMeeting, scopeOf, main, UsageError } from '../index.mjs';
 
 class FakeDriver {
@@ -57,12 +58,11 @@ test('announcement says chat is public and persistent', () => {
   assert.match(a, /不录音/);
 });
 
-async function start(t, { k = 2 } = {}) {
+async function start(t, { k = 2, env = { EMBER_CONSENT: 'on' }, driver = new FakeDriver(), outboxFile = null } = {}) {
   const memoryDir = mkdtempSync(path.join(os.tmpdir(), 'ember-meet-e2e-'));
-  const driver = new FakeDriver();
   const logs = []; const events = [];
   const bot = await runEmberMeet({
-    url: TEAMS, driver, llm: null, memoryDir, k, env: {},
+    url: TEAMS, driver, llm: null, memoryDir, k, env, chatIntervalMs: 0, outboxFile,
     log: (m) => logs.push(String(m)), emit: (e) => events.push(e),
     sessionOpts: { ingestOpts: { batchMs: 20 } },
   });
@@ -171,4 +171,66 @@ test('CLI args / meeting resolution', async () => {
   const out = [];
   assert.equal(await main(['--url', 'https://meet.google.com/abc-defg-hij'], {}, { out: (e) => out.push(e) }), 2);
   assert.match(out[0].message, /not implemented/);
+});
+
+// ── TEMPORARY consent off(EMBER_CONSENT 缺省)──
+test('consent off announcement: no 同意 step; everyone transcribed and de-named (Chatham-style)', () => {
+  const a = announceNoConsent('Teams 会议');
+  assert.equal(announceText('Teams 会议', { consent: false }), a);
+  assert.doesNotMatch(a, /发「@炉灵 同意」的人/);
+  assert.match(a, /每个人的发言都会被转写/);
+  assert.match(a, /去掉名字和单位/);
+  assert.match(a, /不说是谁说的/);
+  assert.match(a, /所有人都看得见/);
+});
+
+test('e2e consent off (default env): all captions ingested, 同意 not needed, natural mention → public gated answer, k = 1', async (t) => {
+  const { driver, session } = await start(t, { k: null, env: {} });
+  assert.equal(session.consent, false);
+  assert.match(driver.chats[0], /每个人的发言都会被转写/);
+  driver.caption('王强', '我是王强,我反对这个安排');
+  driver.caption('张伟', '我们决定下个月开始读书会');
+  driver.caption('李秀梅', '读书会每周三晚上见面,先读三体');
+  await until(() => session.counts.utterances >= 3, 3000, 'utterances without 同意');
+  assert.equal(session.k(), 1);
+  driver.chat('王强', '@炉灵 同意');
+  await until(() => driver.chats.some((c) => c.includes(NO_CONSENT_NEEDED)), 2000, 'no-consent reply');
+  const n0 = driver.chats.length;
+  driver.chat('张伟', '今天天气不错'); // 没点名 → 沉默
+  driver.chat('李秀梅', '炉灵 读书会什么时候开始'); // 自然点名 → 问
+  const ans = await until(() => driver.chats.find((c) => c.includes('【炉灵·回答】')), 3000, 'answer');
+  assert.doesNotMatch(ans, NAMES);
+  driver.chat('张伟', '@炉灵 纪要');
+  await until(() => driver.chats.some((c) => c.includes('纪要草稿')), 3000, 'draft');
+  driver.chat('王强', '@炉灵 批准');
+  const rel = await until(() => driver.chats.find((c) => c.includes('已放行纪要')), 3000, 'released by one approver');
+  assert.doesNotMatch(rel, NAMES);
+  assert.ok(!driver.chats.slice(n0).some((c) => /天气/.test(c)));
+  assert.ok(!driver.chats.some((c) => /已同意 \d+ 人/.test(c)), 'no consent counter');
+});
+
+test('chat unavailable: 炉灵 stays, logs outputs to console and the .data outbox file', async (t) => {
+  const outboxFile = path.join(mkdtempSync(path.join(os.tmpdir(), 'ember-meet-outbox-')), 'outbox', 'scope.log');
+  t.after(() => rmSync(path.dirname(path.dirname(outboxFile)), { recursive: true, force: true }));
+  const driver = new FakeDriver();
+  driver.sendChat = async () => { throw new Error('找不到聊天输入框'); };
+  const { logs, session, bot } = await start(t, { k: null, env: {}, driver, outboxFile });
+  driver.caption('张伟', '我们决定下个月开始读书会');
+  await until(() => existsSync(outboxFile), 3000, 'outbox');
+  assert.match(readFileSync(outboxFile, 'utf8'), /我是炉灵/);
+  assert.ok(logs.some((m) => m.includes('〔聊天不可用,炉灵输出〕')));
+  assert.equal(session.ended, false, 'still in the meeting');
+  assert.equal(driver.leaves, 0);
+  void bot;
+});
+
+test('meetPort rate-limits public chat (≥ interval between messages) and splits long replies', async () => {
+  const d = new FakeDriver();
+  const at = [];
+  d.sendChat = async (x) => { d.chats.push(x); at.push(Date.now()); };
+  const port = meetPort(d, { announce: false, consent: false, chatIntervalMs: 80, maxChatChars: 100 });
+  await port.join();
+  await port.send({ t: 'answer', q: '问', a: '答'.repeat(250) });
+  assert.ok(d.chats.length >= 3 && d.chats.every((x) => x.length <= 100));
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 75);
 });

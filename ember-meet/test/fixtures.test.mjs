@@ -9,6 +9,10 @@ import { launchChromium } from '../../ember-jitsi/deps.mjs';
 import { teamsAdapter } from '../adapters/teams.mjs';
 import { createDriver } from '../driver.mjs';
 import { PROBE_SOURCE } from '../adapters/util.mjs';
+import { dumpPage, listControls } from '../dump.mjs';
+import * as TS from '../adapters/teams-selectors.mjs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 
 const FX = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const fx = (name, q = '') => `${pathToFileURL(path.join(FX, name)).href}${q ? `?${q}` : ''}`;
@@ -140,4 +144,72 @@ test('driver over fixtures: join → captions → dedup → caption/chat events 
   await d.sendChat('【炉灵】ok');
   await sleep(300);
   assert.deepEqual(chats, [['Dave', '@炉灵 同意']], 'history (@炉灵 帮助) and own echo not re-emitted');
+});
+
+test('teams chat hidden in the More menu (Chinese 聊天 menu item) → openChat finds it', { skip }, async (t) => {
+  const page = await newPage(t);
+  await page.goto(fx('teams-meeting.html', 'chatInMore=1'));
+  const logs = [];
+  assert.equal(await teamsAdapter.openChat(page, { log: (m) => logs.push(m) }), true, logs.join('\n'));
+  assert.ok(logs.some((m) => m.includes('更多菜单')));
+  await teamsAdapter.sendChat(page, 'hi');
+  assert.deepEqual(await page.evaluate(() => window.fx.sent()), ['hi']);
+});
+
+test('teams light-meetings style: 显示对话 / toolbar-item-chat button, textarea 键入消息, Enter does not send → 发送 button', { skip }, async (t) => {
+  const page = await newPage(t);
+  await page.goto(fx('teams-meeting.html', 'light=1'));
+  assert.equal(await teamsAdapter.openChat(page), true);
+  await teamsAdapter.sendChat(page, '【炉灵·回答】\n问:x\n答:y');
+  assert.deepEqual(await page.evaluate(() => window.fx.sent()), ['【炉灵·回答】\n问:x\n答:y']);
+});
+
+test('teams chat unavailable (?nochat=1) → openChat false, sendChat throws no_chat', { skip }, async (t) => {
+  const page = await newPage(t);
+  await page.goto(fx('teams-meeting.html', 'nochat=1'));
+  assert.equal(await teamsAdapter.openChat(page, { stepMs: 30 }), false);
+  await assert.rejects(teamsAdapter.sendChat(page, 'x'), (e) => e.code === 'no_chat');
+});
+
+test('selectors: chat / compose / send lists cover the zh + en variants seen live', () => {
+  const all = [...TS.CHAT_BUTTON, ...TS.CHAT_IN_OVERFLOW, ...TS.COMPOSE, ...TS.SEND_BUTTON, ...TS.MORE_BUTTON].join('\n');
+  for (const w of ['聊天', '显示对话', 'Chat', 'Show conversation', 'data-tid="chat-button"', 'data-tid="toolbar-item-chat"', '[role="tab"]', '更多', 'More', 'data-tid="ckeditor"', 'div[contenteditable="true"][role="textbox"]', '键入消息', 'Type a message', 'placeholder*="键入"', '发送', 'Send', 'newMessageCommands-send']) assert.ok(all.includes(w), w);
+});
+
+test('teams caption language: settings → 更改口语 → 中文(简体) → 更新; already set → no-op; locked → clear Chinese log', { skip }, async (t) => {
+  const page = await newPage(t);
+  await page.goto(fx('teams-meeting.html'));
+  assert.equal(await teamsAdapter.enableCaptions(page, quiet), true);
+  assert.deepEqual(await teamsAdapter.setCaptionLanguage(page, { lang: 'zh-CN', ...quiet }), { ok: true });
+  assert.equal(await page.evaluate(() => window.__fxLang), 'zh-CN');
+  assert.deepEqual(await teamsAdapter.setCaptionLanguage(page, { lang: 'zh-CN', ...quiet }), { ok: true, already: true });
+
+  const p2 = await newPage(t);
+  await p2.goto(fx('teams-meeting.html', 'langLocked=1'));
+  await teamsAdapter.enableCaptions(p2, quiet);
+  const logs = [];
+  const r = await teamsAdapter.setCaptionLanguage(p2, { lang: 'zh-CN', log: (m) => logs.push(m), ...quiet });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /组织者/);
+  assert.ok(logs.some((m) => /会议口语语言/.test(m) && /手动/.test(m) && /中文\(简体\)/.test(m)), logs.join('\n'));
+  assert.equal(await p2.evaluate(() => window.__fxLang), 'en-US');
+});
+
+test('dump mode: screenshot + visible controls JSON + caption outerHTML (≤ 20 KB)', { skip }, async (t) => {
+  const page = await newPage(t);
+  await page.goto(fx('teams-meeting.html', 'light=1'));
+  await teamsAdapter.enableCaptions(page, quiet);
+  await page.evaluate(() => window.fx.caption('Alice', 'x'.repeat(30000)));
+  const ctl = await listControls(page);
+  assert.ok(ctl.some((c) => c.ariaLabel === '显示对话' && c.dataTid === 'toolbar-item-chat' && c.tag === 'button'));
+  assert.ok(ctl.every((c) => c.text.length <= 40));
+  assert.ok(!ctl.some((c) => c.id === 'leave-only'), 'hidden menu items are not listed');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ember-meet-dump-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const base = await dumpPage(page, dir, { reason: 'chat-unavailable', captionWrapper: TS.CAPTION.wrapper });
+  assert.ok(base.endsWith('chat-unavailable'));
+  assert.deepEqual(readdirSync(dir).sort(), [`${base}.captions.html`, `${base}.controls.json`, `${base}.png`].sort());
+  const html = readFileSync(path.join(dir, `${base}.captions.html`), 'utf8');
+  assert.ok(html.startsWith('<div data-tid="closed-caption-renderer-wrapper"') && html.length <= 20 * 1024);
+  assert.ok(Array.isArray(JSON.parse(readFileSync(path.join(dir, `${base}.controls.json`), 'utf8'))));
 });

@@ -14,6 +14,7 @@
 // 身份:网页访客拿不到平台的用户 id,只有显示名。Ember id = `mt_` + sha256(规范化显示名) 前 12 位。
 //   ⇒ 同名的人会被当成一个人;显示名不是认证(README「信任模型」)。
 // 文字来源 = 平台实时字幕(port.transcripts = true → 'transcript'(id, text)),Ember 只收已在聊天里「@炉灵 同意」的人。
+//   TEMPORARY:EMBER_CONSENT 缺省 off → 人人都算已同意(仍去名),「同意」只回一句,公告不要求同意(见 ember/agent/consent.mjs)。
 // 房间通道 = 会议聊天。命令解析复用 ember-jitsi/commands.mjs(同一套中文命令)。
 // **访客没有私信**,而且 Teams 会议聊天会留在会后的聊天记录里,所以:
 //   · 炉灵写的一切都是全员可见的;公告里明说。
@@ -23,7 +24,8 @@
 import { createHash, randomUUID, generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { canonicalJSON } from '../ember/core/crypto.mjs';
 // 命令解析与帮助文字来自 ember-jitsi(同一仓库,同一套聊天命令);这里只换掉私信相关的说法。
-import { parseCommand, BOT_NAME } from '../ember-jitsi/commands.mjs';
+import { parseCommand, BOT_NAME, NO_CONSENT_NEEDED, chatQueue, chatIntervalFromEnv, CHAT_MAX_CHARS } from '../ember-jitsi/commands.mjs';
+import { DEFAULT_CONSENT } from '../ember/agent/consent.mjs';
 import { normalizeName } from './captions.mjs';
 
 export const SELF_ID = 'ember-meet-bot';
@@ -37,7 +39,9 @@ const ERR_ZH = {
 
 export const meetUserId = (name) => `mt_${createHash('sha256').update(normalizeName(name).toLowerCase()).digest('hex').slice(0, 12)}`;
 
-export function announceText(platformLabel = '会议') {
+/// 入会公告。consent = false(TEMPORARY 缺省,见 ember/agent/consent.mjs)时不要求「同意」
+export function announceText(platformLabel = '会议', { consent = true } = {}) {
+  if (!consent) return announceNoConsent(platformLabel);
   return [
     `大家好,我是${BOT_NAME}(Ember),一个 AI 会议助手,以访客身份在这场${platformLabel}里,参会者列表里能看到「${BOT_NAME}」。`,
     '规则(受查塔姆规则启发,非官方):会上说的内容可以带出去,但不说是谁说的。',
@@ -48,6 +52,30 @@ export function announceText(platformLabel = '会议') {
     `命令:@${BOT_NAME} 帮助`,
   ].join('\n');
 }
+
+/// TEMPORARY consent off 的入会公告:不再要求「同意」;说明人人的发言都转写并按查塔姆式规则去名
+export function announceNoConsent(platformLabel = '会议') {
+  return [
+    `大家好,我是${BOT_NAME}(Ember),一个 AI 会议助手,以访客身份在这场${platformLabel}里,参会者列表里能看到「${BOT_NAME}」。`,
+    '规则(受查塔姆规则启发,非官方):会上说的内容可以带出去,但不说是谁说的。',
+    '· 我读的是本会议的实时字幕。本次会议里每个人的发言都会被转写,并在进入账本前去掉名字和单位(不需要先发「同意」)。',
+    '· 我不录音;原话只在内存里改写成不带名字的账本,散会即清空。',
+    `· 有问题就在聊天里 @${BOT_NAME}(或以「${BOT_NAME}」开头)直接问,答案公开在聊天里,不带名字。没人叫我时我不说话。`,
+    '· 注意:我是访客,发不了私信。我在这里写的一切所有人都看得见,并且会留在会议聊天记录里。草稿里可能暴露身份的条目我不显示内容。',
+    '· 纪要有参会者批准后才放行(缺省 1 人),且不带名字和单位。',
+    `命令:@${BOT_NAME} 帮助`,
+  ].join('\n');
+}
+
+export const HELP_NO_CONSENT = [
+  `【${BOT_NAME} 命令】都在会议聊天里发,先 @${BOT_NAME}(或以「${BOT_NAME}」开头)`,
+  `@${BOT_NAME} <任何问题> —— 问刚才讨论的内容(答案公开在聊天里,不带名字)`,
+  `@${BOT_NAME} 纪要 —— 生成纪要草稿(公开在聊天里;可能暴露身份的条目不显示内容)`,
+  `@${BOT_NAME} 批准 D1 —— 批准草稿;够 k 人(缺省 1 人)才放行`,
+  `@${BOT_NAME} 泛化|删除 D1 <序号> —— 处理标 ⚠ 的条目(会清空已有批准)`,
+  `@${BOT_NAME} 记忆 / 撤回 M1 —— 查看 / 撤回已放行的记忆(只有当时的批准人能撤回)`,
+  `@${BOT_NAME} 结束 —— 散会(只有召集人)`,
+].join('\n');
 
 export const HELP = [
   `【${BOT_NAME} 命令】都在会议聊天里发,先 @${BOT_NAME}`,
@@ -70,7 +98,8 @@ const b64 = (buf) => Buffer.from(buf).toString('base64');
  * @param {(ev:object)=>void} [o.onHost]  notifyHost 的宿主回调(只有元数据)
  * @param {(ev:object)=>void} [o.meter]   元数据计量(字幕条数 / 长度;绝无文字)
  */
-export function meetPort(driver, { selfId = SELF_ID, selfName = BOT_NAME, platformLabel = '会议', log = () => {}, onHost = () => {}, meter = () => {}, announce = true, convenerName = null } = {}) {
+export function meetPort(driver, { selfId = SELF_ID, selfName = BOT_NAME, platformLabel = '会议', log = () => {}, onHost = () => {}, meter = () => {}, announce = true, convenerName = null, consent = DEFAULT_CONSENT, chatIntervalMs = chatIntervalFromEnv(), maxChatChars = CHAT_MAX_CHARS, outbox = null } = {}) {
+  let consentOn = consent !== false; // createEmber 经 setConsent() 改成会话实际用的值(TEMPORARY 开关)
   const handlers = new Map();
   const emit = (ev, ...args) => { for (const fn of handlers.get(ev) ?? []) { try { fn(...args); } catch (e) { log(`port handler ${ev}: ${e.message}`); } } };
   const present = new Map(); // id → {name}
@@ -87,7 +116,24 @@ export function meetPort(driver, { selfId = SELF_ID, selfName = BOT_NAME, platfo
   let left = false;
   let lastAnswer = null;
 
-  const pub = (text) => Promise.resolve(driver.sendChat(text)).catch((e) => log(`聊天发送失败: ${e.message}`));
+  // 会议聊天:限速队列(≥ chatIntervalMs 一条,长消息分段)。发不出去(聊天真的不可用)→ 炉灵留在会里,
+  // 把这条(已过闸门、去名的)输出打到控制台,并交给 outbox(runEmberMeet 写到 .data/ember-meet/outbox/)。
+  const pubQ = chatQueue(async (text) => {
+    try { await driver.sendChat(text); } catch (e) {
+      log(`聊天发送失败: ${e.message}`);
+      log(`〔聊天不可用,炉灵输出〕${text}`);
+      try { outbox?.(text); } catch { /* */ }
+    }
+  }, { intervalMs: chatIntervalMs, maxChars: maxChatChars });
+  const pub = (text) => pubQ.post(text);
+  /// TEMPORARY consent off:托管密钥在第一次批准时生成,公钥经 ack 钉到会话(consent off 下 ack 只钉签名公钥)
+  function ensureKey(id) {
+    if (keys.has(id)) return;
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
+    keys.set(id, { privateKey, pubB64: b64(raw) });
+    emit('message', id, { t: 'ack', pubKey: keys.get(id).pubB64 });
+  }
   const isSelfName = (name) => normalizeName(name).toLowerCase() === selfKey;
 
   /// 显示名 → Ember id;第一次见到就发 'joined'
@@ -119,9 +165,10 @@ export function meetPort(driver, { selfId = SELF_ID, selfName = BOT_NAME, platfo
     const say = (m) => pub(`${BOT_NAME} → ${name}:${m}`);
     const toEmber = (msg) => emit('message', id, msg);
     switch (c.cmd) {
-      case 'help': return pub(HELP);
+      case 'help': return pub(consentOn ? HELP : HELP_NO_CONSENT);
       case 'bad_envelope': case 'envelope': return say('这个平台上不支持 EMBER1 信封(访客没有私信)');
       case 'ack': {
+        if (!consentOn) return say(NO_CONSENT_NEEDED); // TEMPORARY:不需要同意,只回一句
         if (!keys.has(id)) {
           const { privateKey, publicKey } = generateKeyPairSync('ed25519');
           const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
@@ -135,6 +182,7 @@ export function meetPort(driver, { selfId = SELF_ID, selfName = BOT_NAME, platfo
         const s = c.draft ?? latestDraft();
         const d = s ? drafts.get(s) : null;
         if (!d) return say('没有待批准的草稿');
+        if (!consentOn) ensureKey(id);
         if (!keys.has(id)) return say(ERR_ZH.not_acked);
         const nonce = randomUUID();
         const sig = edSign(null, Buffer.from(canonicalJSON({ sid: st.sid, draftId: d.draftId, draftHash: d.draftHash, nonce }), 'utf8'), keys.get(id).privateKey).toString('base64');
@@ -172,6 +220,8 @@ export function meetPort(driver, { selfId = SELF_ID, selfName = BOT_NAME, platfo
   const port = {
     selfId,
     get transcripts() { return true; },
+    get consent() { return consentOn; },
+    setConsent(on) { consentOn = on !== false; },
     isHuman: (id) => typeof id === 'string' && id.startsWith('mt_') && present.has(id),
     nameOf: (id) => present.get(id)?.name ?? '',
     on(ev, fn) { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); return port; },
@@ -185,11 +235,12 @@ export function meetPort(driver, { selfId = SELF_ID, selfName = BOT_NAME, platfo
       joined = true;
       await driver.join();
       if (convenerName) seen(convenerName); // 召集人先入名单(Ember 把第一个进来的人当召集人)
-      if (announce) await pub(announceText(platformLabel));
+      if (announce) await pub(announceText(platformLabel, { consent: consentOn }));
     },
     async leave() {
       if (left) return;
       left = true;
+      await pubQ.drain(); // 散会回执等还在队列里的先发完
       for (const k of keys.values()) k.privateKey = null;
       keys.clear();
       try { await driver.leave(); } catch (e) { log(`离会失败: ${e.message}`); }
@@ -201,7 +252,7 @@ export function meetPort(driver, { selfId = SELF_ID, selfName = BOT_NAME, platfo
         case 'state': {
           st = { sid: obj.sid, k: obj.k, acked: new Set((obj.members ?? []).filter((m) => m.acked).map((m) => m.id)), convenerId: obj.convenerId };
           const n = st.acked.size;
-          if (n !== lastAckedCount && joined) { lastAckedCount = n; await pub(`${BOT_NAME}:已同意 ${n} 人 · 纪要放行需 ${obj.k} 人批准`); }
+          if (consentOn && n !== lastAckedCount && joined) { lastAckedCount = n; await pub(`${BOT_NAME}:已同意 ${n} 人 · 纪要放行需 ${obj.k} 人批准`); }
           return;
         }
         case 'answer': {

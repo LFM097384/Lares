@@ -9,6 +9,7 @@ import { loadPlaywright, chromiumFallbacks } from '../ember-jitsi/deps.mjs';
 import { CaptionTracker } from './captions.mjs';
 import { ChatTracker } from './chat.mjs';
 import { PROBE_SOURCE, sleep } from './adapters/util.mjs';
+import { createDumper } from './dump.mjs';
 
 export const CHROMIUM_ARGS = Object.freeze([
   '--autoplay-policy=no-user-gesture-required',
@@ -74,8 +75,10 @@ export async function openBrowser({ headless = false, profileDir = null, args = 
  * @param {boolean} [o.chat]       是否开聊天面板
  * @param {object} [o.tracker]     CaptionTracker 参数(stableMs 等)
  * @param {Function} [o.clock]
+ * @param {string|null} [o.dumpDir]     EMBER_MEET_DUMP:排障 dump 目录(dump.mjs)
+ * @param {string} [o.captionLang]      开字幕后尽力设的会议口语语言(zh-CN;'off' = 不动)
  */
-export function createDriver({ adapter, url, displayName, page = null, browser = {}, log = () => {}, pollMs = 700, captions = true, chat = true, tracker = {}, clock = () => Date.now(), joinOpts = {} }) {
+export function createDriver({ adapter, url, displayName, page = null, browser = {}, log = () => {}, pollMs = 700, captions = true, chat = true, tracker = {}, clock = () => Date.now(), joinOpts = {}, dumpDir = null, captionLang = 'zh-CN' }) {
   const handlers = new Map();
   const emit = (ev, ...a) => { for (const fn of handlers.get(ev) ?? []) { try { fn(...a); } catch (e) { log(`driver handler ${ev}: ${e.message}`); } } };
   let session = null; // {page, close}
@@ -84,7 +87,8 @@ export function createDriver({ adapter, url, displayName, page = null, browser =
   let left = false;
   let joined = false;
   let unknownSince = 0;
-  const stats = { polls: 0, captionsPresent: false, chatPresent: false, captionsEnabled: null, chatOpened: null };
+  const stats = { polls: 0, captionsPresent: false, chatPresent: false, captionsEnabled: null, chatOpened: null, captionLang: null };
+  const dumper = dumpDir ? createDumper({ dir: dumpDir, getPage: () => session?.page ?? null, captionWrapper: adapter.selectors?.CAPTION?.wrapper ?? null, log }) : null;
   const ct = new CaptionTracker({ ignoreSpeakers: [displayName], ...tracker, onFinal: (u) => emit('caption', u.speaker, u.text) });
   const chatT = new ChatTracker({ selfName: displayName });
   let sendQueue = Promise.resolve();
@@ -114,7 +118,7 @@ export function createDriver({ adapter, url, displayName, page = null, browser =
         if (st === 'unknown') { unknownSince ||= now; if (now - unknownSince > 120_000) { emit('disconnected', 'lost_meeting_ui'); stop(); return; } } else unknownSince = 0;
       }
     } catch (e) {
-      if (/closed|Target page|has been closed/i.test(e.message)) { emit('disconnected', 'page_closed'); stop(); } else log(`driver poll: ${e.message}`);
+      if (/closed|Target page|has been closed/i.test(e.message)) { emit('disconnected', 'page_closed'); stop(); } else { log(`driver poll: ${e.message}`); void dumper?.failure('poll-error'); }
     } finally { polling = false; }
   }
 
@@ -133,13 +137,21 @@ export function createDriver({ adapter, url, displayName, page = null, browser =
       if (captions) {
         stats.captionsEnabled = await adapter.enableCaptions(session.page, { log });
         emit('state', stats.captionsEnabled ? 'captions-on' : 'captions-unavailable');
+        if (!stats.captionsEnabled) void dumper?.failure('captions-unavailable');
+        if (stats.captionsEnabled && captionLang && captionLang !== 'off' && adapter.setCaptionLanguage) {
+          const r = await adapter.setCaptionLanguage(session.page, { lang: captionLang, log }).catch((e) => ({ ok: false, reason: e.message }));
+          stats.captionLang = r.ok ? captionLang : null;
+          emit('state', r.ok ? 'caption-lang-set' : 'caption-lang-manual');
+        }
       }
       if (chat && adapter.openChat) {
         stats.chatOpened = await adapter.openChat(session.page, { log });
         emit('state', stats.chatOpened ? 'chat-open' : 'chat-unavailable');
+        if (!stats.chatOpened) void dumper?.failure('chat-unavailable');
         const c = await adapter.readChat(session.page);
         chatT.baseline(c.items); // 进会前的聊天历史不当命令
       }
+      dumper?.start();
       timer = setInterval(() => { void poll(); }, pollMs);
       timer.unref?.();
     },
@@ -147,7 +159,7 @@ export function createDriver({ adapter, url, displayName, page = null, browser =
       if (left || !session) return;
       const job = sendQueue.then(async () => {
         chatT.noteSent(text, clock());
-        await adapter.sendChat(session.page, text);
+        try { await adapter.sendChat(session.page, text); } catch (e) { void dumper?.failure('chat-send-failed'); throw e; }
         await sleep(150);
       });
       sendQueue = job.catch(() => {});
@@ -158,6 +170,7 @@ export function createDriver({ adapter, url, displayName, page = null, browser =
     async leave() {
       if (left) return;
       stop();
+      await dumper?.stop();
       if (session && captions) driver.flushCaptions();
       left = true;
       await sendQueue.catch(() => {});
