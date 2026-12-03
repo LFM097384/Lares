@@ -43,6 +43,8 @@ ember-jitsi/
 ├── tool/jitsi_e2e.mjs   真 Jitsi 端到端验证（3 个模拟真人 + bot 子进程）；结果写 tool/jitsi_e2e.last.txt
 ├── tool/run_e2e_wsl.ps1 在 WSL2 里的官方 Playwright 容器中跑上面的 e2e（见「没验证什么」）
 ├── tool/media_probe.mjs 媒体连通性探针：两个 Chromium 进同一房间，报 ICE 状态与 RTP 字节数
+├── tool/sim-user.mjs    模拟真人「测试用户」（纯文字）：进房间、设显示名、收发聊天；模块或 CLI
+├── tool/live-selfhost.mjs 对自建 Jitsi 的实况测试（无 ASR + DeepSeek）：bot 子进程 + 测试用户，5 项检查，产出写 .data/jitsi-live/
 └── test/                node --test ember-jitsi/（FakeBridge，无浏览器、无网络）
 ```
 
@@ -57,7 +59,7 @@ ember-jitsi/
 - **XMPP 走 WebSocket**：页面读 `config.websocket`，没有时回退 `config.bosh`。docker-jitsi-meet 缺省就有 `/xmpp-websocket`。
 - **`JVB_ADVERTISE_IPS` 必须是 bot 浏览器能直达的地址**（UDP 10000）。信令和聊天通了不代表媒体通：ICE 不通时 bot 能进会、能聊天，但听不到任何人。可用 `tool/media_probe.mjs` 排查。
 - 建议把 bot **跑在 JVB 同机或同一网络**里，少走一段 NAT/防火墙。
-- 自签证书：`--url` 的主机是 `localhost` / `127.0.0.1` 时自动接受；其它主机设 `JITSI_INSECURE=1`。
+- 自签证书：`--url` 的主机是 `localhost` / `127.0.0.1` 时自动接受；其它主机设 `EMBER_JITSI_INSECURE_TLS=1`（或旧名 `JITSI_INSECURE=1`），缺省关。
 
 ### bot 本机依赖
 
@@ -79,7 +81,7 @@ node ember-jitsi/index.mjs --room weekly-sync --url https://meet.example.org
 | `--url <https://…>` | Jitsi 服务器（只取 `协议://host[:port]`）。缺省 `JITSI_URL`，再缺省 `https://localhost:8443` |
 | `--k <n>` | 放行门槛，整数 1..20。缺省 `EMBER_K`，再缺省自动（Ember：min(n, ⌈n/2⌉+1)，n = 已同意人数） |
 | `--memory-dir <dir>` | 记忆目录，**原样使用**（不再拼作用域子目录） |
-| `--asr dashscope\|mock\|none` | 缺省 `EMBER_JITSI_ASR`，再缺省 `dashscope` |
+| `--asr dashscope\|mock\|none\|off` | 缺省 `EMBER_JITSI_ASR`，再缺省 `dashscope`。`off` 是 `none` 的别名：**无 ASR 的纯文字模式**，不需要任何 ASR key；进会、聊天命令、参会者、Ember 输出照常，只是没有转写（账本为空） |
 | `--scope <id>` | 记忆作用域。缺省 `EMBER_SCOPE`，再缺省 `sha256(服务器 host + "/" + 小写房间名)` 前 24 位：同一服务器同一房间名 = 同一个「圈」 |
 | `--convener-name <name>` | 显示名等于它的人优先当召集人（见信任模型） |
 | `--headful` | 有界面 Chromium（调试用） |
@@ -88,14 +90,14 @@ node ember-jitsi/index.mjs --room weekly-sync --url https://meet.example.org
 | 变量 | 说明 |
 |---|---|
 | `JITSI_URL` | 服务器地址（`--url` 优先） |
-| `JITSI_INSECURE` | `1` = 接受自签证书（localhost / 127.0.0.1 自动） |
+| `EMBER_JITSI_INSECURE_TLS` / `JITSI_INSECURE` | `1` = 接受自签证书（Playwright `ignoreHTTPSErrors`，等价于 `--ignore-certificate-errors`，只作用于本 context）；缺省关，localhost / 127.0.0.1 自动开 |
 | `LARES_AI_LLM_BASE_URL` / `LARES_AI_LLM_API_KEY`（或 `LARES_AI_LLM_KEY`）/ `LARES_AI_LLM_MODEL` | 与 ember-zoom / ember-lares 相同；缺省 `https://api.deepseek.com`、`deepseek-flash`；无 key → mock |
 | `LARES_DASHSCOPE_API_KEY` | DashScope 实时 ASR；`--asr dashscope` 时缺失 → 退出码 2。可选 `LARES_DASHSCOPE_HOST` |
 | `EMBER_MEMORY_DIR` | 记忆根目录（缺省 `server/data/ember_jitsi_memory`），其下 `<scope>/` 一个子目录 |
 | `EMBER_K` | 同 `--k` |
 | `EMBER_SCOPE` | 同 `--scope` |
 | `EMBER_CONVENER_NAME` | 同 `--convener-name` |
-| `EMBER_JITSI_ASR` | 同 `--asr` |
+| `EMBER_JITSI_ASR` | 同 `--asr`（含 `off`）；非法值 → 退出码 2 |
 | `EMBER_PLAYWRIGHT_DIR` | playwright 包目录（含 `index.mjs`） |
 | `EMBER_CHROMIUM_PATH` | Chromium / headless shell 可执行文件 |
 
@@ -199,7 +201,22 @@ $env:LARES_AI_LLM_KEY='…'; $env:LARES_DASHSCOPE_API_KEY='…'
 pwsh ember-jitsi/tool/run_e2e_wsl.ps1          # 可选 -Distro Ubuntu -JitsiUrl https://localhost:8443 -Image mcr.microsoft.com/playwright:v1.64.1-noble
 ```
 
-**单测（`node --test ember-jitsi/`，31 个，全过）**：命令解析（@ 形式、私信免 @、信封只收私信）；port 形状与事件映射（隐藏参与者排除、音频只转发在场者、公开 / 私信分流、发送失败只记日志）；CLI（参数校验、作用域哈希、`asr_final` 不带文字、退出码 0/1/2、stdin stop、`EMBER_JITSI_ASR`）；FakeBridge 端到端（mock ASR、无 LLM），包括 ack 门、k-of-n、撤回零残留、召集人散会、自持密钥信封计入 k 且托管批准对其被拒、坏签名、断线退出 1、最后一人离开退出 0、日志无名字和原话。
+**无 ASR 实况测试（`tool/live-selfhost.mjs`，ember-test 服务器上的自建 Jitsi）**
+
+环境：ember-test（Ubuntu 24.04）上的 docker-jitsi-meet `stable-11509-1`，`https://107.173.80.39`，自签证书，`xvfb-run` 里有头 Chromium；bot `--asr off`，LLM = DeepSeek，不用 DashScope。服务器上一键重跑：`bash deploy/ember-test/jitsi-live.sh`（见 `../deploy/ember-test/README.md`）。2026-12-03 结果 5/5：
+
+```
+PASS (a) 炉灵 appears as a participant
+PASS (b) 炉灵 posts its announcement in public chat — "大家好,我是炉灵(Ember),一个 AI 会议助手。…"
+PASS (c) "@炉灵 同意" gets the consent receipt — "炉灵:已同意 1 人 · 纪要放行需 1 人批准"
+PASS (d) "@炉灵 问 …" gets a DeepSeek-backed answer by private message — "…答:目前记录为空，我无法得知刚才大家讨论了什么。请提供更多信息或稍后再问。"
+PASS (e) both leave cleanly — "【炉灵】散会。放行 0 份纪要;会中账本已清空。…" bot exit 0
+bot stdout events: host, session, ready, ended, exit
+```
+
+没有 ASR 就没有转写，所以回答是「记录为空」，纪要为空；这一跑只验证进会、聊天通道、参会者和 Ember 输出。语音路径以后可接本地 ASR（whisper.cpp / vosk），目前未做。
+
+**单测（`node --test ember-jitsi/`，34 个，全过）**：命令解析（@ 形式、私信免 @、信封只收私信）；port 形状与事件映射（隐藏参与者排除、音频只转发在场者、公开 / 私信分流、发送失败只记日志）；CLI（参数校验、作用域哈希、`asr_final` 不带文字、退出码 0/1/2、stdin stop、`EMBER_JITSI_ASR`、`off` 别名与无 ASR 的 FakeBridge 全流程、`EMBER_JITSI_INSECURE_TLS`）；FakeBridge 端到端（mock ASR、无 LLM），包括 ack 门、k-of-n、撤回零残留、召集人散会、自持密钥信封计入 k 且托管批准对其被拒、坏签名、断线退出 1、最后一人离开退出 0、日志无名字和原话。
 
 **如实的缺口**
 
