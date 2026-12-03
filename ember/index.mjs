@@ -32,7 +32,8 @@ import { checkPort } from './port.mjs';
  * @param {{chat(messages, opts): Promise<{text}>}|null} [o.llm]  null = 全确定性 mock 路径
  * @param {object|null} [o.asr]        ASR provider(open({identity,onFinal,…}));null = 不转写(只收 message)
  * @param {string|null} [o.memoryDir]  文件记忆目录;null = 内存记忆
- * @param {{k?: number, convenerId?: string, scopeId?: string, consent?: boolean}} [o.policy]
+ * @param {{k?: number, convenerId?: string, scopeId?: string, consent?: boolean, lang?: 'en'|'zh'|null}} [o.policy]
+ *   lang:会议语言(en / zh;null = 不指定,按内容语言)—— 进 skill 的 ctx.lang,answer / minutes 按它写,纪要标题也跟随
  *   consent(TEMPORARY,缺省 = EMBER_CONSENT,未设 = off):false = 每个在场的人都算已同意、k 缺省 1;true = 原来的逐人同意闸门
  *   k:放行门槛(缺省 = min(n, ⌈n/2⌉+1));convenerId:只有它能 end(缺省第一个进来的人);scopeId:记忆作用域(如圈 id)
  * 可选注入:memory / skills / log / emit / clock / onEnded(receipt) / sessionOpts(ingestOpts、asrOpts 等)
@@ -53,7 +54,7 @@ export async function createEmber({ port, llm = null, asr = null, memoryDir = nu
   const done = new Promise((r) => { resolveDone = r; });
   session = new EmberSession({
     scopeId, selfId: port.selfId, isHuman: (id) => (typeof port.isHuman === 'function' ? port.isHuman(id) : true),
-    llm, asr, memory: mem, skills: sk, k: policy.k ?? null, convenerId: policy.convenerId ?? null, log, emit, consent,
+    llm, asr, memory: mem, skills: sk, k: policy.k ?? null, convenerId: policy.convenerId ?? null, log, emit, consent, lang: policy.lang ?? null,
     ...(clock ? { clock } : {}),
     transport: {
       broadcast: (obj) => port.send(obj),

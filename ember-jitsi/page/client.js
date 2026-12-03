@@ -126,6 +126,11 @@ registerProcessor('ember-tap', EmberTap);`;
     return true;
   }
 
+  async function muteMic() {
+    if (st.mic) await st.mic.mute();
+    return true;
+  }
+
   async function leave() {
     if (st.left) return;
     st.left = true;
@@ -137,6 +142,7 @@ registerProcessor('ember-tap', EmberTap);`;
   window.ember = {
     start,
     addMic,
+    muteMic,
     leave,
     myId: () => st.myId,
     sendPublic: (text) => { st.conf.sendTextMessage(String(text)); return true; },

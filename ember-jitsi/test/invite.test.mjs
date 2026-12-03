@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { checkCode, FailLimiter, parseRoom, langOf, BotManager, botEnv } from '../invite/lib.mjs';
-import { createInviteApp } from '../invite/server.mjs';
+import { checkCode, FailLimiter, parseRoom, langOf, BotManager, botEnv, hostAliases, randomRoom, ROOM_RE } from '../invite/lib.mjs';
+import { createInviteApp, chatLangForInvite } from '../invite/server.mjs';
 import { tick, until } from './_util.mjs';
 
 const J = 'https://107.173.80.39';
@@ -113,7 +113,8 @@ test('BotManager lifecycle: leave sends {"cmd":"stop"} and frees the slot; crash
   const r = await m.stop('r1');
   assert.equal(r.status, 'left');
   assert.deepEqual(spawned[0].stdin.lines, ['{"cmd":"stop"}\n']);
-  assert.equal(m.status('r1').state, 'none');
+  assert.equal(m.status('r1').state, 'exited', '刚离开的 bot 在状态面板里显示 exited');
+  assert.equal(m.status('never-seen').state, 'none');
   assert.equal(m.count, 0);
   assert.equal((await m.stop('nope')).status, 'none');
 
@@ -176,11 +177,15 @@ test('HTTP: page under /ember/ (Chinese UI, CSP), invite/leave need the code, ot
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
   const html = await page.text();
-  assert.match(html, /邀请炉灵/);
-  assert.match(html, /让炉灵离开/);
-  assert.match(html, /自动[\s\S]*中文[\s\S]*English/);
-  assert.match(html, /https:\/\/107\.173\.80\.39/);
-  assert.match(await (await fetch(`${base}/ember/app.js`)).text(), /searchParams|URLSearchParams/);
+  assert.match(html, /Start a meeting with Ember/);
+  assert.match(html, /Invite Ember/);
+  assert.match(html, /Make Ember leave/);
+  assert.match(html, /Add a demo speaker/);
+  assert.match(html, /<option value="en">English<\/option>[\s\S]*中文/, 'English first (default)');
+  assert.ok(html.includes(J), 'Jitsi URL filled in');
+  const js = await (await fetch(`${base}/ember/app.js`)).text();
+  assert.match(js, /URLSearchParams/);
+  assert.match(js, /q\.get\('code'\)/, '?code= pre-fills the invite code');
 
   let r = await post('/ember/api/invite', { room: 'https://107.173.80.39/team-a', code: CODE, lang: 'zh' });
   assert.equal(r.status, 200);
@@ -222,4 +227,69 @@ test('HTTP + BotManager: concurrency limit surfaces as 429 busy', async (t) => {
   assert.equal((await post('/api/invite', { room: 'A', code: CODE })).j.status, 'already');
   await m.stopAll();
   assert.equal(m.count, 0);
+});
+
+test('host aliases: the sslip.io name and the bare IP are the same server; random demo rooms are valid', () => {
+  const D = 'https://107-173-80-39.sslip.io';
+  assert.deepEqual(hostAliases(D), ['107.173.80.39']);
+  assert.deepEqual(hostAliases(J), ['107-173-80-39.sslip.io']);
+  assert.deepEqual(hostAliases(D, 'meet.example.org, 107-173-80-39.sslip.io').sort(), ['107.173.80.39', 'meet.example.org']);
+  assert.equal(parseRoom(`${D}/team-a`, D), 'team-a');
+  assert.equal(parseRoom('https://107.173.80.39/team-b', D), 'team-b');
+  assert.equal(parseRoom('107-173-80-39.sslip.io/team-c', J), 'team-c');
+  assert.throws(() => parseRoom('https://1-2-3-4.sslip.io/x', D), (e) => e.code === 'other_host');
+  assert.throws(() => parseRoom('https://107-173-80-39.sslip.io.evil.com/x', D), (e) => e.code === 'other_host');
+  const rooms = new Set(Array.from({ length: 20 }, () => randomRoom()));
+  for (const r of rooms) { assert.match(r, ROOM_RE); assert.match(r, /^ember-demo-[a-z]+-[a-z]+-\d{4}$/); }
+  assert.ok(rooms.size > 15, 'rooms are random');
+  assert.equal(chatLangForInvite('zh'), 'zh');
+  assert.equal(chatLangForInvite('en'), 'en');
+  assert.equal(chatLangForInvite('auto'), 'en');
+});
+
+test('BotManager demo speaker: starts after the first human is present, counts toward the process limit, stops with the bot', async () => {
+  const speakers = [];
+  const { m, spawned } = mgr({ max: 2, maxProcs: 3, spawnSpeaker: (room) => { const c = new FakeChild(room, { autoReady: false }); speakers.push(c); return c; } });
+  assert.equal((await m.start('d1', 'en', { demo: true })).status, 'joined');
+  assert.equal(m.status('d1').demoSpeaker, 'pending');
+  assert.equal(speakers.length, 0, 'no speaker before a human is in the room');
+  spawned[0].ev({ ev: 'presence', humans: 1 });
+  await until(() => speakers.length === 1, 500, 'speaker spawned');
+  assert.equal(m.procs, 2);
+  speakers[0].ev({ ev: 'speaker', state: 'speaking' });
+  spawned[0].ev({ ev: 'asr_final', endpoint: 'x', chars: 12 });
+  await until(() => m.status('d1').demoSpeaker === 'speaking' && m.status('d1').transcripts === 1, 500, 'status updated');
+  assert.ok(m.status('d1').lastTranscriptAt > 0);
+  // second bot fits (3 procs); a demo speaker for it would exceed the limit → unavailable, the bot still runs
+  assert.equal((await m.start('d2', 'en', { demo: true })).status, 'joined');
+  spawned[1].ev({ ev: 'presence', humans: 1 });
+  await until(() => m.status('d2').demoSpeaker === 'unavailable', 500, 'speaker unavailable');
+  assert.equal(speakers.length, 1);
+  assert.equal((await m.start('d3')).status, 'busy');
+  // wait: false → returns immediately
+  await m.stop('d2');
+  const r = await m.start('d4', 'en', { wait: false });
+  assert.equal(r.status, 'starting');
+  await until(() => m.status('d4').state === 'joined', 500, 'joined later');
+  // bot leaves → its speaker is told to stop
+  await m.stop('d1');
+  assert.deepEqual(speakers[0].stdin.lines, ['{"cmd":"stop"}\n']);
+  await until(() => m.procs === 1, 500, 'speaker gone');
+  await m.stopAll();
+});
+
+test('HTTP /api/start: needs the code, makes a random room, passes lang + demo, does not wait for the bot', async (t) => {
+  const calls = [];
+  const fake = { max: 2, count: 0, status: () => ({ state: 'none' }), start: async (room, lang, o) => { calls.push([room, lang, o]); return { status: 'starting', room }; }, stop: async () => ({ status: 'none' }) };
+  const { post } = await app(t, { manager: fake });
+  let r = await post('/ember/api/start', { code: 'nope', lang: 'en', demo: true });
+  assert.equal(r.status, 403);
+  r = await post('/ember/api/start', { code: CODE, lang: 'en', demo: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.j.status, 'starting');
+  assert.match(r.j.room, /^ember-demo-/);
+  assert.equal(r.j.meetingUrl, `${J}/${r.j.room}`);
+  assert.deepEqual(calls[0], [r.j.room, 'en', { demo: true, wait: false }]);
+  r = await post('/ember/api/invite', { room: `${J}/x1`, code: CODE, lang: 'zh' });
+  assert.deepEqual(calls[1], ['x1', 'zh', { demo: false, wait: true }]);
 });

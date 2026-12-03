@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ember-test · 对本机自建 Jitsi(https://107.173.80.39)跑 ember-jitsi 实况测试(LLM = DeepSeek,绝不用 DashScope)。
+# ember-test · 对本机自建 Jitsi(https://107-173-80-39.sslip.io,Let's Encrypt 证书)跑 ember-jitsi 实况测试(LLM = DeepSeek,绝不用 DashScope)。
 # 以 ember 用户在 /opt/lares 里跑:
 #   bash deploy/ember-test/jitsi-live.sh                         # 纯文字(--asr off),随机房间
 #   bash deploy/ember-test/jitsi-live.sh --asr whisper                # 本地 whisper,缺省 consent off(人人视为已同意,不发「同意」,回答公开)
@@ -14,8 +14,8 @@ cd "$(dirname "$0")/../.."
 [ -f /etc/profile.d/ember-meet.sh ] && . /etc/profile.d/ember-meet.sh
 set -a; . <(sudo cat /etc/ember/ember.env); set +a
 for v in $(env | grep -o '^[A-Za-z_]*DASHSCOPE[A-Za-z_]*' || true); do unset "$v"; done
-export JITSI_URL="${JITSI_URL:-https://107.173.80.39}"
-export EMBER_JITSI_INSECURE_TLS=1
+export JITSI_URL="${JITSI_URL:-https://107-173-80-39.sslip.io}"
+unset EMBER_JITSI_INSECURE_TLS JITSI_INSECURE   # 真证书:严格校验 TLS
 ASR=off
 prev=""
 for a in "$@"; do [ "$prev" = "--asr" ] && ASR="$a"; prev="$a"; done

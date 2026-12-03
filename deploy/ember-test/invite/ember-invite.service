@@ -14,7 +14,9 @@ EnvironmentFile=/etc/ember/ember.env
 EnvironmentFile=/etc/ember/invite.env
 Environment=HOME=/home/ember
 Environment=EMBER_PLAYWRIGHT_DIR=/home/ember/.ember-meet/node_modules/playwright
-Environment=EMBER_INVITE_JITSI_URL=https://107.173.80.39
+Environment=EMBER_INVITE_JITSI_URL=https://107-173-80-39.sslip.io
+Environment=EMBER_INVITE_MAX_PROCS=3
+Environment=EMBER_INVITE_DEMO_WAV=/opt/lares/.data/ember-meet/demo-en.wav
 Environment=EMBER_INVITE_HOST=127.0.0.1
 Environment=EMBER_INVITE_PORT=8190
 Environment=EMBER_INVITE_SOCKET=/var/lib/ember-invite/sock/invite.sock

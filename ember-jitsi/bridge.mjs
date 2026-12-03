@@ -99,6 +99,7 @@ export class JitsiBrowserBridge {
   }
 
   async addMic() { return this.page.evaluate(() => window.ember.addMic()); }
+  async muteMic() { return this.page.evaluate(() => window.ember.muteMic()); }
   async sendPublic(text) { if (!this.left) await this.page.evaluate((t) => window.ember.sendPublic(t), String(text)); }
   async sendPrivate(id, text) { if (!this.left) await this.page.evaluate(([i, t]) => window.ember.sendPrivate(i, t), [String(id), String(text)]); }
   async participants() { return this.page.evaluate(() => window.ember.participants()); }

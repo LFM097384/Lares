@@ -26,6 +26,6 @@ install -o 1000 -g 1000 -m 644 $D/custom-meet.conf $CFG/nginx/custom-meet.conf
 install -m 644 $D/docker-compose.override.yml /opt/jitsi/docker-compose.override.yml
 cd /opt/jitsi
 docker compose up -d --no-deps --force-recreate web
-for i in $(seq 1 60); do curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1/ember/healthz | grep -q 200 && break; sleep 1; done
-echo "healthz via nginx: $(curl -sk https://127.0.0.1/ember/healthz)"
+for i in $(seq 1 60); do curl -s -o /dev/null -w '%{http_code}' https://107-173-80-39.sslip.io/ember/healthz | grep -q 200 && break; sleep 1; done
+echo "healthz via nginx: $(curl -s https://107-173-80-39.sslip.io/ember/healthz)"
 docker compose ps --format '{{.Service}} {{.Status}} {{.Ports}}'

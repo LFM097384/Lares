@@ -1,4 +1,6 @@
 // minutes skill —— 只读 ctx.ledger(见 SKILL.md)。产出出门稿条目,agent 负责 L4 / 审阅 / 签名放行。
+import { langInstruction } from '../../agent/skills.mjs';
+
 const SYSTEM = `You are 炉灵 (Ember), the AI assistant of a private meeting. You turn an anonymised meeting ledger into exportable minutes. Speakers appear only as pseudonyms (P1, P2, …): DROP every pseudonym and every attribution — use impersonal phrasing ("有观点认为……", "与会者一致同意……", "It was argued that …").
 Group into topics (2–6 words naming the subject, never people). Each item is ONE claim of kind:
 - idea (a view, proposal, concern, open question),
@@ -21,13 +23,13 @@ export default async function run(ctx) {
     }));
     return { items };
   }
-  const r = await ctx.llm.chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: `LEDGER:\n${ctx.ledger.text({ maxChars: 16000 })}\n\nReturn the JSON minutes now.` }],
+  const r = await ctx.llm.chat([{ role: 'system', content: SYSTEM + langInstruction(ctx.lang) }, { role: 'user', content: `LEDGER:\n${ctx.ledger.text({ maxChars: 16000 })}\n\nReturn the JSON minutes now.` }],
     { json: true, temperature: 0.2, maxTokens: 4000 });
   let data = null;
   try { data = ctx.parseJSON(r.text); } catch { data = null; }
   const items = [];
   for (const s of Array.isArray(data?.sections) ? data.sections : []) {
-    const topic = String(s?.topic ?? '').trim() || '讨论';
+    const topic = String(s?.topic ?? '').trim() || (ctx.lang === 'en' ? 'Discussion' : '讨论');
     for (const it of Array.isArray(s?.items) ? s.items : []) {
       const text = String(it?.text ?? '').trim();
       if (!text) continue;

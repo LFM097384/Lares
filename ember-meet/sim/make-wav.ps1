@@ -1,4 +1,4 @@
-﻿# ember-meet · 用 Windows 自带的 SAPI(System.Speech,离线)生成模拟说话人的 WAV。不用任何云 TTS。
+# ember-meet · 用 Windows 自带的 SAPI(System.Speech,离线)生成模拟说话人的 WAV。不用任何云 TTS。
 #   pwsh -File ember-meet/sim/make-wav.ps1 [-Lang zh|en|both] [-Out .data/ember-meet/speaker.wav] [-RepeatGapSec 4] [-Text "…"]
 # -Lang 缺省 zh:一段普通话会议发言(Microsoft Huihui);en 只说英文;both 先英文后中文。
 # 每句之间留 1.2 s 静音(实时字幕 / whisper VAD 好断句),整段末尾留 -RepeatGapSec 秒(假麦循环播放时分隔)。
@@ -12,7 +12,15 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 # 默认文本:虚构项目、无真实人名;提到项目、截止日期、预算数字(live 测试的内容校验靠这些词)
-$EnText = @('Hello everyone.', 'I think we should move the product launch to next Friday, and keep the budget under five thousand dollars.')
+# 英文:约 40 s 的虚构会议片段(Ember 英文演示的「Demo Speaker」念这段):项目 Project Lantern、截止日 3 月 15 日、预算 42,000 美元、一处分歧(外包用户测试 vs 自己做)
+$EnText = @(
+  "Good morning, everyone. Let's start with a quick update on Project Lantern, the new library search tool.",
+  "The deadline for the public beta is March fifteenth, and we can't move it.",
+  'The total budget is forty-two thousand dollars, and we have spent about eighteen thousand so far.',
+  'The main open question is user testing. One proposal is to hire an outside agency to run it.',
+  'Honestly, I disagree with that. An agency would cost too much, and our own team could run the sessions in two weeks.',
+  "Let's make the decision next Tuesday. In the meantime, someone should draft a short testing plan."
+)
 $ZhText = @(
   '大家好，我们先过一下星河项目的进度。',
   '后端接口这周基本完成，测试环境下周一可以交付。',

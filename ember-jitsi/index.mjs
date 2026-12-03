@@ -18,6 +18,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { createEmber, createDeepSeekLLM, MockAsr, AGENT_NAME } from '../ember/index.mjs';
 import { jitsiPort } from './port.mjs';
 import { WhisperAsr, DEFAULT_WHISPER_URL, whisperLangOf } from './whisper.mjs';
+import { BOT_NAME_EN } from './i18n.mjs';
 
 export const EXIT = Object.freeze({ OK: 0, CRASH: 1, BAD_ARGS: 2 });
 export const DEFAULT_URL = 'https://localhost:8443';
@@ -36,6 +37,7 @@ export function parseArgs(argv) {
       case '--memory-dir': o.memoryDir = need(i); i++; break;
       case '--asr': o.asr = need(i); i++; break;
       case '--whisper-lang': o.whisperLang = need(i); i++; break;
+      case '--lang': o.lang = need(i); i++; break;
       case '--scope': o.scope = need(i); i++; break;
       case '--convener-name': o.convenerName = need(i); i++; break;
       case '--headful': o.headful = true; break;
@@ -43,6 +45,7 @@ export function parseArgs(argv) {
       default: throw new UsageError(`unknown argument ${a}`);
     }
   }
+  if (o.lang !== undefined) o.lang = meetingLangOf(o.lang, '--lang');
   if (o.k !== undefined && (!Number.isInteger(o.k) || o.k < 1 || o.k > 20)) throw new UsageError('--k must be an integer 1..20');
   if (o.room !== undefined && !/^[A-Za-z0-9_.-]{1,64}$/.test(o.room)) throw new UsageError('--room must match [A-Za-z0-9_.-]{1,64}');
   if (o.asr !== undefined) o.asr = asrKindOf(o.asr, '--asr');
@@ -62,6 +65,14 @@ export function asrKindOf(v, where = 'EMBER_JITSI_ASR') {
 }
 
 /// 同意开关 EMBER_CONSENT:on|1|true|yes = 只转写已同意者(原行为);其余(缺省)= 人人视为已同意。与 ../ember 的 consentFromEnv 同义。
+/// 会议语言 EMBER_LANG / --lang:en | zh。英文模式:显示名「Ember」、聊天全英文、answer / minutes 用英文写、whisper 缺省 en。未设 = 中文(老行为)。
+export function meetingLangOf(v, where = 'EMBER_LANG') {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s) return null;
+  if (s !== 'en' && s !== 'zh') throw new UsageError(`${where} must be en|zh`);
+  return s;
+}
+
 export function consentOf(env = process.env) { return /^(on|1|true|yes)$/i.test(String(env.EMBER_CONSENT ?? '').trim()); }
 
 /// 记忆作用域:hash(服务器 host + 房间名) —— 同一个房间名 = 同一个「圈」
@@ -117,6 +128,7 @@ export async function runEmberJitsi(o) {
   const log = o.log ?? ((m) => process.stderr.write(`[ember-jitsi] ${m}\n`));
   const url = o.url ?? env.JITSI_URL ?? DEFAULT_URL;
   const room = o.room;
+  const lang = o.lang !== undefined ? meetingLangOf(o.lang, '--lang') : meetingLangOf(env.EMBER_LANG); // null = 未指定(中文界面,skill 按内容语言)
   const kEnv = Number(String(env.EMBER_K ?? '').trim() || NaN);
   const k = o.k ?? (Number.isInteger(kEnv) && kEnv >= 1 ? kEnv : null);
   const scopeId = o.scope ?? env.EMBER_SCOPE ?? scopeOf(url, room);
@@ -124,11 +136,14 @@ export async function runEmberJitsi(o) {
   let bridge = o.bridge;
   if (!bridge) {
     const { JitsiBrowserBridge } = await import('./bridge.mjs');
-    bridge = new JitsiBrowserBridge({ url, room, name: AGENT_NAME, tapAudio: true, headless: !o.headful, log });
+    bridge = new JitsiBrowserBridge({ url, room, name: lang === 'en' ? BOT_NAME_EN : AGENT_NAME, tapAudio: true, headless: !o.headful, log });
   }
-  const port = jitsiPort(bridge, { log, convenerName: o.convenerName ?? env.EMBER_CONVENER_NAME ?? null, onHost: (ev) => emit({ ev: 'host', ...ev }) });
+  const port = jitsiPort(bridge, { log, lang: lang ?? 'zh', convenerName: o.convenerName ?? env.EMBER_CONVENER_NAME ?? null, onHost: (ev) => emit({ ev: 'host', ...ev }) });
+  // 元数据:在场真人数(没有名字);邀请服务据此在第一个真人进来后才起演示说话人
+  const presence = () => { try { emit({ ev: 'presence', humans: port.participants().length }); } catch { /* */ } };
+  port.on('joined', presence).on('left', presence);
   const llm = o.llm !== undefined ? o.llm : await llmFromEnv(env);
-  const rawAsr = o.asr !== undefined ? o.asr : await asrFromEnv(o.asrKind ?? 'dashscope', env, (m) => log(`asr: ${m}`), { whisperLang: o.whisperLang });
+  const rawAsr = o.asr !== undefined ? o.asr : await asrFromEnv(o.asrKind ?? 'dashscope', env, (m) => log(`asr: ${m}`), { whisperLang: o.whisperLang ?? (env.EMBER_WHISPER_LANG ? undefined : (lang === 'en' ? 'en' : undefined)) });
   const asr = meteredAsr(rawAsr, emit, env.EMBER_JITSI_DEBUG_TRANSCRIPTS === '1' ? log : null);
 
   let resolveDone;
@@ -152,7 +167,7 @@ export async function runEmberJitsi(o) {
 
   ember = await createEmber({
     port, llm, asr, memoryDir, memory: o.memory, skills: o.skills, log, emit,
-    policy: { k, convenerId: null, scopeId, consent: o.consent ?? consentOf(env) },
+    policy: { k, convenerId: null, scopeId, consent: o.consent ?? consentOf(env), lang },
     onEnded: () => { setTimeout(() => stop(EXIT.OK), 300).unref?.(); },
     sessionOpts: o.sessionOpts ?? {}, autoLeave: false,
   });
@@ -179,11 +194,11 @@ export async function runEmberJitsi(o) {
     iv.unref?.();
     done.then(() => clearInterval(iv));
   }
-  emit({ ev: 'ready', room, selfId: port.selfId, endpoint: bridge.myId ?? null, llm: Boolean(llm), asr: asr ? (o.asrKind ?? 'dashscope') : 'none', memory: ember.memory.kind, k: k ?? 'auto' });
+  emit({ ev: 'ready', room, selfId: port.selfId, endpoint: bridge.myId ?? null, llm: Boolean(llm), asr: asr ? (o.asrKind ?? 'dashscope') : 'none', memory: ember.memory.kind, k: k ?? 'auto', lang: lang ?? 'zh' });
   return { ember, port, bridge, memoryDir, scopeId, stop, done };
 }
 
-const USAGE = 'usage: node ember-jitsi/index.mjs --room <name> [--url https://…] [--k n] [--memory-dir dir] [--asr whisper|dashscope|mock|none|off] [--whisper-lang auto|zh|en] [--convener-name name] [--scope id] [--headful]';
+const USAGE = 'usage: node ember-jitsi/index.mjs --room <name> [--url https://…] [--k n] [--memory-dir dir] [--asr whisper|dashscope|mock|none|off] [--whisper-lang auto|zh|en] [--lang en|zh] [--convener-name name] [--scope id] [--headful]';
 
 export async function main(argv = process.argv.slice(2), env = process.env, { stdin = process.stdin, out = (ev) => process.stdout.write(`${JSON.stringify(ev)}\n`), run = runEmberJitsi } = {}) {
   const fatal = (code, message) => { out({ ev: 'error', message }); out({ ev: 'exit', code }); return code; };
@@ -200,7 +215,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, { st
   }
   let bot;
   try {
-    bot = await run({ room: args.room, url: args.url, k: args.k, memoryDir: args.memoryDir, scope: args.scope, convenerName: args.convenerName, headful: args.headful, whisperLang: args.whisperLang, asrKind, env, emit: out });
+    bot = await run({ room: args.room, url: args.url, k: args.k, memoryDir: args.memoryDir, scope: args.scope, convenerName: args.convenerName, headful: args.headful, whisperLang: args.whisperLang, lang: args.lang, asrKind, env, emit: out });
   } catch (e) {
     if (e instanceof UsageError) return fatal(EXIT.BAD_ARGS, e.message);
     return fatal(EXIT.CRASH, `start_failed: ${e.message}`);

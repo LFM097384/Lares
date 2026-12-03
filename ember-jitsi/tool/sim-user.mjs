@@ -4,8 +4,8 @@
 //
 // 作为模块:live-selfhost.mjs 用 simUser({...})。
 // 作为 CLI(手动调试):
-//   node ember-jitsi/tool/sim-user.mjs --url https://107.173.80.39 --room my-room [--name 测试用户] [--say "@炉灵 同意"]... [--stay 30] [--headful]
-// 自签证书:EMBER_JITSI_INSECURE_TLS=1(或 JITSI_INSECURE=1)。
+//   node ember-jitsi/tool/sim-user.mjs --url https://107-173-80-39.sslip.io --room my-room [--name 测试用户] [--say "@炉灵 同意"]... [--stay 30] [--headful]
+// 测试服务器现在用 Let's Encrypt 证书;只有自签证书时才要 EMBER_JITSI_INSECURE_TLS=1(或 JITSI_INSECURE=1)。
 import { pathToFileURL } from 'node:url';
 import { JitsiBrowserBridge } from '../bridge.mjs';
 

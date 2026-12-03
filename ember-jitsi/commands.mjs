@@ -10,7 +10,8 @@ const MENTION = /^\s*(?:[@＠]\s*(?:炉灵|ember)(?![a-z])|炉灵|ember(?=[\s,�
 const MENTION_ANY = /[@＠]\s*(?:炉灵|ember)(?![a-z])[\s,，:：、]*/i;
 const MENTION_ALL = new RegExp(MENTION_ANY.source, 'gi');
 // 炉灵自己发的消息格式(「【炉灵·…】」「炉灵 → 某人:…」):万一回声过滤漏了,也绝不当成点名(否则会自问自答)
-const SELF_ECHO = /^\s*(?:【炉灵|炉灵\s*→)/;
+// 英文模式(i18n.mjs)的对应格式是「[Ember · …]」「[Ember commands]」「[Ember] …」
+const SELF_ECHO = /^\s*(?:【炉灵|炉灵\s*→|\[Ember[\s\]·])/;
 
 const REVIEW = new Map([['保留', 'keep'], ['keep', 'keep'], ['泛化', 'generalise'], ['generalise', 'generalise'], ['generalize', 'generalise'], ['删除', 'cut'], ['删', 'cut'], ['cut', 'cut']]);
 const DRAFT_ID = /^d\d+$/i;
@@ -43,9 +44,9 @@ export function parseCommand(text, { direct = false } = {}) {
   const tail = s.slice(head0.length).trim();
   switch (head) {
     case '同意': case '我同意': case 'ack': case 'agree': return { cmd: 'ack' };
-    case '问': case '提问': case 'ask': case '?': case '？':
+    case '问': case '提问': case 'ask': case 'question': case '?': case '？':
       return tail ? { cmd: 'ask', q: tail } : { cmd: 'help' };
-    case '纪要': case '出纪要': case 'minutes': return { cmd: 'minutes' };
+    case '纪要': case '出纪要': case 'minutes': case 'notes': return { cmd: 'minutes' };
     case '批准': case '签名': case 'approve': {
       const d = rest.find((x) => DRAFT_ID.test(x));
       return { cmd: 'approve', draft: d ? d.toUpperCase() : null };

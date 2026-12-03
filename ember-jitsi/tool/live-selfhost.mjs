@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ember-jitsi · 对自建 Jitsi 的实况测试:炉灵 bot(子进程 index.mjs)+ 模拟真人。LLM = DeepSeek;绝不用 DashScope。
 //
-//   node ember-jitsi/tool/live-selfhost.mjs [--url https://107.173.80.39] [--room <name>] [--out <dir>] [--headful] [--question "…"]
+//   node ember-jitsi/tool/live-selfhost.mjs [--url https://107-173-80-39.sslip.io] [--room <name>] [--out <dir>] [--headful] [--question "…"]
 //        [--asr off|whisper] [--wav a.wav] [--neg-wav b.wav] [--whisper-lang auto|zh|en] [--consent on|off] [--speak-sec 60]
 //   (服务器上用 deploy/ember-test/jitsi-live.sh,它负责加载 DeepSeek env、xvfb-run、准备 WAV)
 //
@@ -29,10 +29,10 @@ const BOT = '炉灵';
 const SIM = '测试用户';
 const NEG = '旁听者';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const CONTENT = /Friday|launch|budget|five thousand|5,000|周五|发布|预算|读书会|周三|星期三|三体|五百|500|星河|截止|十二月|12月|八万|80000|8万|三万五|35000/i;
+const CONTENT = /Lantern|forty-two|42,000|42000|March|Friday|launch|budget|five thousand|5,000|周五|发布|预算|读书会|周三|星期三|三体|五百|500|星河|截止|十二月|12月|八万|80000|8万|三万五|35000/i;
 
 function args(argv) {
-  const o = { url: process.env.JITSI_URL || 'https://107.173.80.39', room: `ember-live-${randomBytes(4).toString('hex')}`, headful: false, question: null, asr: 'off', whisperLang: process.env.EMBER_WHISPER_LANG || 'auto', consent: null, speakSec: 60 };
+  const o = { url: process.env.JITSI_URL || 'https://107-173-80-39.sslip.io', room: `ember-live-${randomBytes(4).toString('hex')}`, headful: false, question: null, asr: 'off', whisperLang: process.env.EMBER_WHISPER_LANG || 'auto', consent: null, speakSec: 60 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--url') o.url = argv[++i];
@@ -121,7 +121,7 @@ async function main() {
     say(`${NEG} joined (${neg.bridge.myId}) and is speaking (never consents)`);
   }
 
-  const env = { ...process.env, EMBER_JITSI_ASR: whisper ? 'whisper' : 'off', EMBER_JITSI_INSECURE_TLS: process.env.EMBER_JITSI_INSECURE_TLS ?? '1', EMBER_MEMORY_DIR: path.join(o.out, 'memory'), EMBER_CONSENT: o.consent };
+  const env = { ...process.env, EMBER_JITSI_ASR: whisper ? 'whisper' : 'off', ...(process.env.EMBER_JITSI_INSECURE_TLS === '1' ? { EMBER_JITSI_INSECURE_TLS: '1' } : {}), EMBER_MEMORY_DIR: path.join(o.out, 'memory'), EMBER_CONSENT: o.consent };
   if (whisper) Object.assign(env, { EMBER_JITSI_DEBUG_TRANSCRIPTS: '1', EMBER_WHISPER_LANG: o.whisperLang });
   for (const k of Object.keys(env)) if (/DASHSCOPE/i.test(k)) delete env[k];
   const botArgs = [path.join(PKG, 'index.mjs'), '--room', o.room, '--url', o.url, '--asr', whisper ? 'whisper' : 'off', '--convener-name', SIM];

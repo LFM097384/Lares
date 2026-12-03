@@ -23,18 +23,12 @@
 //     port 原样转发,并把原始协议消息也以 EMBER1 信封私信给它(它要 sid / draftHash 才能签)。
 import { randomUUID, generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { canonicalJSON } from '../ember/core/crypto.mjs';
-import { parseCommand, HELP, HELP_NO_CONSENT, NO_CONSENT_NEEDED, BOT_NAME, ENVELOPE, chatQueue, chatIntervalFromEnv, CHAT_MAX_CHARS } from './commands.mjs';
+import { parseCommand, BOT_NAME, ENVELOPE, chatQueue, chatIntervalFromEnv, CHAT_MAX_CHARS } from './commands.mjs';
 import { DEFAULT_CONSENT } from '../ember/agent/consent.mjs';
+import { texts, chatLangOf } from './i18n.mjs';
 
 export const SELF_ID = 'ember-jitsi-bot';
 const ENVELOPE_OPS = new Set(['ack', 'ask', 'skill', 'review', 'approve', 'mem_list', 'mem_retract', 'end']);
-const KIND_ZH = { decision: '决定', todo: '待办', idea: '观点', fact: '公共事实' };
-const ERR_ZH = {
-  not_acked: '请先在聊天里发「@炉灵 同意」', not_convener: '只有召集人能散会', unknown_draft: '没有这个草稿',
-  hash_mismatch: '草稿已经变了,请按最新草稿重新批准', bad_sig: '签名无效', replay: '重复的批准', key_mismatch: '你已用另一把密钥同意过',
-  already_released: '草稿已放行', not_allowed: '只有当时批准这条的人能撤回', empty: '目前没有可写进纪要的内容', unknown_item: '没有这个条目',
-  bad_request: '请求不完整', unknown_skill: '不支持', internal: '内部错误', bad_key: '公钥无效',
-};
 
 export const ANNOUNCE = [
   `大家好,我是${BOT_NAME}(Ember),一个 AI 会议助手。我现在在会里,参会者列表里能看到「${BOT_NAME}」。`,
@@ -59,7 +53,10 @@ export const ANNOUNCE_NO_CONSENT = [
 
 const b64 = (buf) => Buffer.from(buf).toString('base64');
 
-export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = () => {}, announce = true, convenerName = null, consent = DEFAULT_CONSENT, chatIntervalMs = chatIntervalFromEnv(), maxChatChars = CHAT_MAX_CHARS } = {}) {
+export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = () => {}, announce = true, convenerName = null, consent = DEFAULT_CONSENT, lang = 'zh', chatIntervalMs = chatIntervalFromEnv(), maxChatChars = CHAT_MAX_CHARS } = {}) {
+  const T = texts(chatLangOf(lang));
+  const announceOn = T.announce ?? ANNOUNCE;
+  const announceOff = T.announceNoConsent ?? ANNOUNCE_NO_CONSENT;
   let consentOn = consent !== false; // createEmber 会经 setConsent() 改成会话实际用的值
   const handlers = new Map();
   const emit = (ev, ...args) => { for (const fn of handlers.get(ev) ?? []) { try { fn(...args); } catch (e) { log(`port handler ${ev}: ${e.message}`); } } };
@@ -113,24 +110,24 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
     if (present.has(id) && present.get(id).hidden) return;
     const c = parseCommand(text, { direct: Boolean(isPrivate) });
     if (!c) return;
-    const say = (m) => priv(id, `${BOT_NAME}:${m}`);
+    const say = (m) => priv(id, T.say(m));
     const toEmber = (msg) => emit('message', id, msg);
     switch (c.cmd) {
-      case 'help': return priv(id, consentOn ? HELP : HELP_NO_CONSENT);
-      case 'bad_envelope': return say(c.why === 'public' ? `${ENVELOPE} 信封只能私信给我` : `${ENVELOPE} 信封格式不对`);
+      case 'help': return priv(id, consentOn ? T.help : T.helpNoConsent);
+      case 'bad_envelope': return say(c.why === 'public' ? T.envelopePrivateOnly(ENVELOPE) : T.envelopeBad(ENVELOPE));
       case 'envelope': {
-        if (!ENVELOPE_OPS.has(c.msg.t)) return say(`不支持的操作 ${String(c.msg.t).slice(0, 20)}`);
+        if (!ENVELOPE_OPS.has(c.msg.t)) return say(T.unsupportedOp(String(c.msg.t).slice(0, 20)));
         if (c.msg.t === 'ack' && !keys.has(id)) selfKeyed.add(id);
         return toEmber(c.msg);
       }
       case 'ack': {
-        if (selfKeyed.has(id)) return say(consentOn ? '你已用自己的密钥同意过' : NO_CONSENT_NEEDED);
+        if (selfKeyed.has(id)) return say(consentOn ? T.alreadyAckedOwnKey : T.noConsentNeeded);
         if (consentOn && !keys.has(id)) {
           const { privateKey, publicKey } = generateKeyPairSync('ed25519');
           const raw = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url');
           keys.set(id, { privateKey, pubB64: b64(raw) });
         }
-        if (!consentOn) { ensureKey(id); return say(NO_CONSENT_NEEDED); } // TEMPORARY:不需要同意;只回一句
+        if (!consentOn) { ensureKey(id); return say(T.noConsentNeeded); } // TEMPORARY:不需要同意;只回一句
         return toEmber({ t: 'ack', pubKey: keys.get(id).pubB64 });
       }
       case 'ask': return toEmber({ t: 'ask', q: c.q });
@@ -138,10 +135,10 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
       case 'approve': {
         const s = c.draft ?? latestDraft();
         const d = s ? drafts.get(s) : null;
-        if (!d) return say('没有待批准的草稿');
-        if (selfKeyed.has(id)) return say(`你用的是自持密钥,请用你的客户端发 ${ENVELOPE} approve`);
+        if (!d) return say(T.noDraft);
+        if (selfKeyed.has(id)) return say(T.selfKeyedApprove(ENVELOPE));
         if (!consentOn && !keys.has(id)) ensureKey(id); // TEMPORARY consent off:第一次批准时才生成托管密钥
-        if (!keys.has(id)) return say(ERR_ZH.not_acked);
+        if (!keys.has(id)) return say(T.err('not_acked'));
         const nonce = randomUUID();
         const sig = custodialSign(id, canonicalJSON({ sid: st.sid, draftId: d.draftId, draftHash: d.draftHash, nonce }));
         return toEmber({ t: 'approve', draftId: d.draftId, draftHash: d.draftHash, nonce, sig });
@@ -150,13 +147,13 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
         const s = c.draft ?? latestDraft();
         const d = s ? drafts.get(s) : null;
         const it = d?.items[c.item - 1];
-        if (!it) return say(ERR_ZH.unknown_item);
+        if (!it) return say(T.err('unknown_item'));
         return toEmber({ t: 'review', draftId: d.draftId, itemId: it.id, action: c.action });
       }
       case 'mem_list': return toEmber({ t: 'mem_list' });
       case 'mem_retract': {
         const itemId = mem.get(c.item);
-        if (!itemId) return say('没有这条记忆(先发「@炉灵 记忆」看编号)');
+        if (!itemId) return say(T.noMem);
         return toEmber({ t: 'mem_retract', itemId });
       }
       case 'end': return toEmber({ t: 'end' });
@@ -165,11 +162,9 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
   }
 
   function renderDraft(s, d) {
-    const lines = [consentOn ? `【${BOT_NAME}·纪要草稿 ${s}】只私信给已同意的人;需 ${d.k} 位不同的参会者批准才公开。` : `【${BOT_NAME}·纪要草稿 ${s}】私信给每位参会者;需 ${d.k} 位参会者批准才公开。`];
-    d.items.forEach((it, i) => {
-      lines.push(`${i + 1}. [${KIND_ZH[it.kind] ?? it.kind}] ${it.topic}:${it.text}${it.roleRisk ? `  ⚠可能暴露身份,不处理则不公开(@${BOT_NAME} 保留|泛化|删除 ${s} ${i + 1})` : ''}`);
-    });
-    lines.push(`批准:@${BOT_NAME} 批准 ${s}(内容一变,已有批准作废)`);
+    const lines = [T.draftHeader(s, d.k, consentOn)];
+    d.items.forEach((it, i) => { lines.push(T.draftItem(i + 1, T.kind(it.kind), it.topic, it.text, it.roleRisk, s)); });
+    lines.push(T.draftApprove(s));
     return lines.join('\n');
   }
 
@@ -191,7 +186,7 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
       if (joined) return;
       joined = true;
       await bridge.join();
-      if (announce) await pub(consentOn ? ANNOUNCE : ANNOUNCE_NO_CONSENT);
+      if (announce) await pub(consentOn ? announceOn : announceOff);
     },
     async leave() {
       if (left) return;
@@ -208,13 +203,13 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
         case 'state': {
           st = { sid: obj.sid, k: obj.k, acked: new Set((obj.members ?? []).filter((m) => m.acked).map((m) => m.id)), convenerId: obj.convenerId };
           const n = st.acked.size;
-          if (consentOn && n !== lastAckedCount && joined) { lastAckedCount = n; await pub(`${BOT_NAME}:已同意 ${n} 人 · 纪要放行需 ${obj.k} 人批准`); }
+          if (consentOn && n !== lastAckedCount && joined) { lastAckedCount = n; await pub(T.ackedCount(n, obj.k)); }
           return void await envelopeTo(st.acked, obj);
         }
         case 'answer': {
           // TEMPORARY consent off:回答(已过会话的去名闸门)发到公开聊天,不写是谁问的
-          if (!consentOn) return void await pub(`【${BOT_NAME}·回答】\n问:${obj.q}\n答:${obj.a}`);
-          const text = `【${BOT_NAME}·回答】(只私信给已同意的人)\n问:${obj.q}\n答:${obj.a}`;
+          if (!consentOn) return void await pub(T.answerPublic(obj.q, obj.a));
+          const text = T.answerPrivate(obj.q, obj.a);
           if (toId) return void await priv(toId, text);
           return void await toAcked(text);
         }
@@ -228,33 +223,33 @@ export function jitsiPort(bridge, { selfId = SELF_ID, log = () => {}, onHost = (
         case 'approvals': {
           const s = shortDraft(obj.draftId);
           await envelopeTo(st.acked, obj);
-          if (obj.count > 0) return void await pub(`${BOT_NAME}:纪要草稿 ${s} 已获 ${obj.count}/${obj.k} 人批准${obj.count < obj.k ? ',未放行' : ''}`);
+          if (obj.count > 0) return void await pub(T.approvals(s, obj.count, obj.k));
           return undefined;
         }
         case 'released': {
           const s = shortDraft(obj.draftId);
           await envelopeTo(st.acked, obj);
-          return void await pub(`【${BOT_NAME}·已放行纪要 ${s}】\n${obj.text}`);
+          return void await pub(T.released(s, obj.text));
         }
         case 'mem': {
-          const lines = [`【${BOT_NAME}·本圈记忆】`, ...(obj.items ?? []).map((i) => `${shortMem(i.id)}. [${KIND_ZH[i.kind] ?? i.kind}] ${i.text}`)];
-          if (!(obj.items ?? []).length) lines.push('(空)');
-          lines.push(`撤回:@${BOT_NAME} 撤回 M编号(只有当时批准的人能撤回)`);
+          const lines = [T.memHeader, ...(obj.items ?? []).map((i) => `${shortMem(i.id)}. [${T.kind(i.kind)}] ${i.text}`)];
+          if (!(obj.items ?? []).length) lines.push(T.memEmpty);
+          lines.push(T.memRetractHint);
           if (toId) await priv(toId, lines.join('\n')); else await toAcked(lines.join('\n'));
           return void await envelopeTo(st.acked, obj);
         }
         case 'mem_retracted': {
           const s = memShort.get(obj.itemId) ?? '?';
-          return void await pub(`${BOT_NAME}:记忆 ${s} 已撤回,并从所有派生文件中重建删除`);
+          return void await pub(T.memRetracted(s));
         }
         case 'error': {
           if (!toId) return undefined;
           if (selfKeyed.has(toId)) await priv(toId, `${ENVELOPE} ${JSON.stringify(obj)}`);
-          return void await priv(toId, `${BOT_NAME}:操作 ${obj.op} 未完成 —— ${ERR_ZH[obj.code] ?? obj.code}`);
+          return void await priv(toId, T.opFailed(obj.op, T.err(obj.code)));
         }
         case 'ended': {
           const r = obj.receipt ?? {};
-          return void await pub(`【${BOT_NAME}】散会。放行 ${r.counts?.releases ?? 0} 份纪要;会中账本已清空。回执 sha256=${String(r.sha256 ?? '').slice(0, 16)}…  ${BOT_NAME}离开会议。`);
+          return void await pub(T.ended(r.counts?.releases ?? 0, String(r.sha256 ?? '').slice(0, 16)));
         }
         default: return undefined;
       }

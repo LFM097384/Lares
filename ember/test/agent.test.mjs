@@ -224,7 +224,8 @@ test('skill 只拿 ledger:原话与名单不进 skill ctx 也不进 LLM prompt',
     agent.onTranscript(ALICE.id, RAW.u_alice);
     await agent.onMessage(ALICE.id, { t: 'skill', name: 'spy', args: { q: '王建国说了什么' } });
     const ctx = seenCtx[0];
-    assert.deepEqual(Object.keys(ctx).sort(), ['args', 'ledger', 'llm', 'memory', 'parseJSON', 'q']);
+    assert.deepEqual(Object.keys(ctx).sort(), ['args', 'lang', 'ledger', 'llm', 'memory', 'parseJSON', 'q']);
+    assert.ok(ctx.lang === null || ctx.lang === 'en' || ctx.lang === 'zh', 'lang 只是会议语言标签');
     assert.doesNotMatch(ctx.q, /王建国/, 'q 已过 L1');
     const dump = JSON.stringify({ e: ctx.ledger.entries(), t: ctx.ledger.text() });
     assert.ok(!dump.includes(RAW.u_alice));

@@ -32,10 +32,11 @@ Public world facts (a well-known book and its author, laws, public reports) are 
 Output only JSON: {"results":[{"i":<line number>,"risk":true|false}]}`;
 export const GENERALISE_PROMPT = 'Rewrite the given line of an anonymised meeting digest into a more general, neutral statement that keeps the idea but removes specifics (numbers, names, roles, organisations, places, dates, insider framing, distinctive wording). Keep its language. Output only JSON: {"text":"..."}';
 
-function renderRelease(items, date) {
-  const md = [NOTICE, '', `# 会议纪要 Minutes (${date})`];
+function renderRelease(items, date, lang = null) {
+  const en = lang === 'en';
+  const md = en ? ['Minutes · no attribution', '', `# Minutes (${date})`] : [NOTICE, '', `# 会议纪要 Minutes (${date})`];
   const order = ['decision', 'todo', 'idea', 'fact'];
-  const label = { decision: '决定 Decisions', todo: '待办 To-dos', idea: '观点 Ideas', fact: '公共事实 Public facts' };
+  const label = en ? { decision: 'Decisions', todo: 'To-dos', idea: 'Ideas', fact: 'Public facts' } : { decision: '决定 Decisions', todo: '待办 To-dos', idea: '观点 Ideas', fact: '公共事实 Public facts' };
   const topics = [];
   const byTopic = new Map();
   for (const it of items) {
@@ -58,10 +59,12 @@ export class EmberSession {
   constructor({
     scopeId = null, selfId, transport, isHuman = () => true, asr = null, llm = null, memory, skills = new Map(), k = null, convenerId = null,
     clock = () => Date.now(), log = () => {}, emit = () => {}, ingestOpts = {}, onEnded = () => {}, asrOpts = {},
+    lang = null, // 会议语言 'en' | 'zh' | null:进 skill 的 ctx.lang,纪要标题跟随
     consent = consentFromEnv(), // TEMPORARY:缺省 off(见 ./consent.mjs);true = 原来的逐人同意闸门
   }) {
     Object.assign(this, { scopeId, selfId, isHumanFn: isHuman, transport, asrProvider: asr, memory, skills, kOpt: Number.isInteger(k) && k >= 1 ? k : null, clock, log, emit, onEnded, asrOpts });
     this.consent = consent !== false;
+    this.lang = lang === 'en' || lang === 'zh' ? lang : null;
     this.sid = randomUUID();
     this.present = new Map(); // id → {name, joinedAt}
     this.acked = new Map(); // id → pubKey(原始 b64,会话内钉住,离房即忘)
@@ -237,7 +240,7 @@ export class EmberSession {
     return Object.freeze({
       q, args: Object.freeze({ ...args }), ledger: this.ingest.ledgerView(),
       memory: Object.freeze({ recall: (qq, o) => memory.recall(qq, o) }),
-      llm: this.llm, parseJSON,
+      llm: this.llm, parseJSON, lang: this.lang,
     });
   }
 
@@ -266,7 +269,7 @@ export class EmberSession {
   async _buildDraft(rawItems) {
     const r = this.gateRoster();
     let items = rawItems.map((x) => ({
-      topic: this._scrub(stripPseudonyms(String(x?.topic ?? '').trim() || '讨论')).slice(0, 80),
+      topic: this._scrub(stripPseudonyms(String(x?.topic ?? '').trim() || (this.lang === 'en' ? 'Discussion' : '讨论'))).slice(0, 80),
       kind: KINDS.has(x?.kind) ? x.kind : 'idea',
       text: this._scrub(stripPseudonyms(String(x?.text ?? '').trim())),
       flags: Array.isArray(x?.flags) ? x.flags.filter((f) => f === 'public-fact') : [],
@@ -366,7 +369,7 @@ export class EmberSession {
 
   async _release(d) {
     const out = d.items.filter((i) => !i.roleRisk); // fail closed:没人 keep / generalise 的风险条目不出门
-    const text = renderRelease(out, isoDate(d.createdAt));
+    const text = renderRelease(out, isoDate(d.createdAt), this.lang);
     d.releasedAt = this.clock();
     this.counts.releases += 1;
     this.releases.push({ draftId: d.draftId, sha256: sha256hex(text) });

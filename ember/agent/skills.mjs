@@ -54,6 +54,13 @@ ${[...skills.values()].map((s) => `- ${s.name}: ${s.description}`).join('\n')}
 Pick "minutes" only when the user asks to produce / export meeting minutes, a summary document, notes or a digest to take away; otherwise "answer".
 Output only JSON: {"skill":"<name>"}`;
 
+/// 会议语言 → 追加到 skill 系统提示末尾的一句(ctx.lang;null = 不追加,保持原来的「按内容语言」)
+export function langInstruction(lang) {
+  if (lang === 'en') return '\nMEETING LANGUAGE: English. Write every output string in English, even if parts of the ledger are in another language.';
+  if (lang === 'zh') return '\nMEETING LANGUAGE: Simplified Chinese. Write every output string in Simplified Chinese (简体中文).';
+  return '';
+}
+
 export function heuristicRoute(q, skills) {
   if (skills.has('minutes') && /纪要|会议记录|会议总结|出个总结|导出|minutes|meeting notes|write[- ]?up|digest/i.test(String(q))) return 'minutes';
   return skills.has('answer') ? 'answer' : [...skills.keys()][0] ?? null;

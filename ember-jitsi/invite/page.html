@@ -1,56 +1,89 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>邀请炉灵进会议</title>
+<title>Try Ember · 炉灵</title>
 <style>
   body { font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; background: #f6f3ef; color: #2b2622; margin: 0; }
-  main { max-width: 34rem; margin: 3rem auto; background: #fff; border-radius: 12px; padding: 1.6rem 1.8rem; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
-  h1 { font-size: 1.4rem; margin: 0 0 .3rem; }
-  p.sub { color: #6b625a; margin: 0 0 1.2rem; font-size: .92rem; line-height: 1.5; }
-  label { display: block; font-weight: 600; margin: 1rem 0 .35rem; }
+  main { max-width: 36rem; margin: 2.5rem auto; background: #fff; border-radius: 12px; padding: 1.6rem 1.8rem; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+  h1 { font-size: 1.45rem; margin: 0 0 .3rem; }
+  h2 { font-size: 1.05rem; margin: 1.6rem 0 .2rem; }
+  p.sub { color: #6b625a; margin: 0 0 1rem; font-size: .92rem; line-height: 1.5; }
+  label { display: block; font-weight: 600; margin: .9rem 0 .35rem; }
+  label.inline { display: flex; align-items: center; gap: .5rem; font-weight: 500; }
+  label.inline input { width: auto; }
   input, select { width: 100%; box-sizing: border-box; padding: .6rem .7rem; font-size: 1rem; border: 1px solid #cfc6bd; border-radius: 8px; }
-  .hint { color: #8a8077; font-size: .82rem; margin-top: .25rem; }
-  .row { display: flex; gap: .7rem; margin-top: 1.4rem; }
+  .hint { color: #8a8077; font-size: .82rem; margin-top: .25rem; line-height: 1.45; }
+  .row { display: flex; gap: .7rem; margin-top: 1rem; }
   button { flex: 1; padding: .7rem; font-size: 1rem; border-radius: 8px; border: 0; cursor: pointer; }
-  #invite { background: #c2571a; color: #fff; }
-  #leave { background: #ece6e0; color: #2b2622; }
+  .primary { background: #c2571a; color: #fff; }
+  .secondary { background: #ece6e0; color: #2b2622; }
   button:disabled { opacity: .55; cursor: progress; }
-  #status { margin-top: 1.2rem; padding: .8rem .9rem; border-radius: 8px; background: #f3efe9; white-space: pre-line; line-height: 1.55; min-height: 1.2rem; }
-  #status.ok { background: #e7f4e8; } #status.err { background: #fbe9e7; }
+  #msg { margin-top: 1rem; padding: .8rem .9rem; border-radius: 8px; background: #f3efe9; white-space: pre-line; line-height: 1.55; }
+  #msg:empty { display: none; }
+  #msg.ok { background: #e7f4e8; } #msg.err { background: #fbe9e7; }
+  #panel { margin-top: 1rem; border: 1px solid #e4ddd5; border-radius: 10px; padding: .8rem 1rem; }
+  #panel[hidden] { display: none; }
+  #panel dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem .9rem; margin: .4rem 0 .8rem; font-size: .93rem; }
+  #panel dt { color: #8a8077; } #panel dd { margin: 0; }
+  #panel a { color: #c2571a; word-break: break-all; }
+  hr { border: 0; border-top: 1px solid #eee6de; margin: 1.4rem 0 0; }
   ol { padding-left: 1.2rem; color: #4a423b; font-size: .9rem; line-height: 1.6; }
   code { background: #f3efe9; padding: 0 .25rem; border-radius: 4px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>🔥 邀请炉灵进 Jitsi 会议</h1>
-  <p class="sub">炉灵是会议 AI 助手:只转写在聊天里发了「@炉灵 同意」的人的发言,纪要不带名字,要多人批准后才公开。<br>只能邀请到本服务器 <code>{{JITSI_URL}}</code> 上的会议。</p>
+  <h1>🔥 Try Ember</h1>
+  <p class="sub">Ember (炉灵) is an AI participant for meetings. It follows a rule inspired by the Chatham House Rule (unofficial, not affiliated): what is said can be shared, but not who said it. It does not record; speech is transcribed on this server and names are removed. Ask it questions in the meeting chat with <code>@Ember</code>.<br>Meetings run on this test server: <code>{{JITSI_URL}}</code>.</p>
+
   <form id="f" autocomplete="off">
-    <label for="room">会议房间名或会议链接</label>
-    <input id="room" name="room" required maxlength="300" placeholder="例如 my-meeting 或 {{JITSI_URL}}/my-meeting">
-    <div class="hint">房间名只支持字母、数字和 - _ .</div>
-    <label for="code">邀请码</label>
-    <input id="code" name="code" type="password" required maxlength="200" placeholder="向管理员要">
-    <label for="lang">会议语言</label>
+    <label for="code">Invite code</label>
+    <input id="code" name="code" type="password" required maxlength="200" placeholder="from the link you were sent, or ask the admin">
+    <label for="lang">Meeting language</label>
     <select id="lang" name="lang">
-      <option value="auto">自动</option>
-      <option value="zh">中文</option>
       <option value="en">English</option>
+      <option value="zh">中文</option>
+      <option value="auto">Auto-detect speech (chat in English)</option>
     </select>
-    <div class="row">
-      <button id="invite" type="submit">邀请</button>
-      <button id="leave" type="button">让炉灵离开</button>
-    </div>
+    <label class="inline"><input id="demo" type="checkbox" checked> Add a demo speaker</label>
+    <div class="hint">A simulated participant, "Demo Speaker", joins and reads a short fictional meeting snippet (about 50 s: a project, a deadline, a budget and one disagreement) once you are in the room, so you can try transcription, questions and minutes on your own.</div>
+    <label for="name">Your display name <span style="font-weight:400;color:#8a8077">(optional)</span></label>
+    <input id="name" name="name" maxlength="60" placeholder="e.g. Robbie">
+
+    <h2>Start a meeting with Ember</h2>
+    <div class="hint">Creates a new random room, sends Ember in, and opens the meeting in a new tab. Allow microphone access there.</div>
+    <div class="row"><button id="start" class="primary" type="button">Start a meeting with Ember</button></div>
+
+    <h2>Or invite Ember to an existing room</h2>
+    <label for="room">Room name or meeting link</label>
+    <input id="room" name="room" maxlength="300" placeholder="e.g. my-meeting or {{JITSI_URL}}/my-meeting">
+    <div class="hint">Rooms on this server only; letters, digits and - _ . only.</div>
+    <div class="row"><button id="invite" class="secondary" type="submit">Invite Ember</button></div>
   </form>
-  <div id="status" role="status" aria-live="polite"></div>
+
+  <div id="msg" role="status" aria-live="polite"></div>
+
+  <section id="panel" hidden>
+    <strong>Status</strong>
+    <dl>
+      <dt>Room</dt><dd><a id="p-link" target="_blank" rel="noopener"></a></dd>
+      <dt>Ember</dt><dd id="p-bot">–</dd>
+      <dt>Transcribing</dt><dd id="p-asr">–</dd>
+      <dt>Last transcript</dt><dd id="p-last">–</dd>
+      <dt>Demo speaker</dt><dd id="p-demo">–</dd>
+    </dl>
+    <div class="row" style="margin-top:0"><button id="leave" class="secondary" type="button">Make Ember leave</button></div>
+  </section>
+
+  <hr>
   <ol>
-    <li>先在另一个标签页里打开会议:<code>{{JITSI_URL}}/房间名</code></li>
-    <li>在这里填房间名和邀请码,点「邀请」,等十几秒,参会者列表里会出现「炉灵」</li>
-    <li>想被记录的人在会议聊天里发 <code>@炉灵 同意</code>,然后正常说话</li>
-    <li>其他命令:<code>@炉灵 帮助</code>、<code>@炉灵 问 刚才说了什么</code>、<code>@炉灵 结束</code></li>
+    <li>In the meeting, speak normally (or let the Demo Speaker talk). Ember transcribes with a delay of a few seconds.</li>
+    <li>In the meeting chat, type <code>@Ember what is the budget?</code> or any other question. The answer appears in the chat, without names.</li>
+    <li><code>@Ember minutes</code> drafts minutes (sent to you privately); <code>@Ember approve D1</code> publishes them in the chat.</li>
+    <li><code>@Ember end</code> ends the session: Ember posts a receipt, leaves, and wipes the in-meeting record. <code>@Ember help</code> lists all commands.</li>
   </ol>
 </main>
 <script src="app.js"></script>
