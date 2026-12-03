@@ -29,7 +29,7 @@ const BOT = '炉灵';
 const SIM = '测试用户';
 const NEG = '旁听者';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const CONTENT = /Friday|launch|budget|five thousand|5,000|周五|发布|预算|读书会|周三|星期三|三体|五百|500/i;
+const CONTENT = /Friday|launch|budget|five thousand|5,000|周五|发布|预算|读书会|周三|星期三|三体|五百|500|星河|截止|十二月|12月|八万|80000|8万|三万五|35000/i;
 
 function args(argv) {
   const o = { url: process.env.JITSI_URL || 'https://107.173.80.39', room: `ember-live-${randomBytes(4).toString('hex')}`, headful: false, question: null, asr: 'off', whisperLang: process.env.EMBER_WHISPER_LANG || 'auto', consent: null, speakSec: 60 };
@@ -49,7 +49,7 @@ function args(argv) {
     else throw new Error(`unknown argument ${a}`);
   }
   if (!['off', 'none', 'whisper'].includes(o.asr)) throw new Error('--asr must be off|whisper (never DashScope here)');
-  o.consent ??= process.env.EMBER_CONSENT || (o.asr === 'whisper' ? 'on' : 'on');
+  o.consent ??= /^(on|1|true|yes)$/i.test(process.env.EMBER_CONSENT ?? '') ? 'on' : 'off'; // 与 ember-jitsi 缺省一致:off
   if (!['on', 'off'].includes(o.consent)) throw new Error('--consent must be on|off');
   o.question ??= o.asr === 'whisper' ? '刚才说了什么' : '刚才大家讨论了什么?';
   o.out ??= path.join(REPO, '.data', 'jitsi-live', new Date().toISOString().replace(/[:.]/g, '-'));
@@ -204,10 +204,10 @@ async function main() {
     // (d)
     since = Date.now();
     await sim.say(`@${BOT} 问 ${o.question}`);
-    const ans = await sim.waitPriv(/【炉灵·回答】|未完成/, 120000, since).catch(() => null);
+    // consent on:回答只私信给已同意者;consent off(缺省):回答发公开聊天\n    const ans = await (consentOn ? sim.waitPriv : sim.waitPub).call(sim, /【炉灵·回答】|未完成/, 120000, since).catch(() => null);
     const isAnswer = Boolean(ans && /【炉灵·回答】/.test(ans.text));
     const answerOk = isAnswer && ready.llm === true && (!whisper || (CONTENT.test(ans.text) && !/测试用户|旁听者/.test(ans.text.replace(/^[\s\S]*?答:/, ''))));
-    check('d', answerOk, `"@${BOT} 问 ${o.question}" gets a ${ready.llm ? 'DeepSeek-backed' : 'MOCK (no LLM key!)'} answer by private message${whisper ? ' that reflects the speech, without names' : ''}`, ans ? JSON.stringify(ans.text) : 'no reply');
+    check('d', answerOk, `"@${BOT} 问 ${o.question}" gets a ${ready.llm ? 'DeepSeek-backed' : 'MOCK (no LLM key!)'} answer ${whisper ? ' that reflects the speech, without names' : ''}`, ans ? JSON.stringify(ans.text) : 'no reply');
 
     if (whisper) {
       // (h) 纪要 → 批准 → 放行
