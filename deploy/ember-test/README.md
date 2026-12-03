@@ -6,8 +6,8 @@
 
 - 在 Linux 上跑 `ember/`、`ember-meet/`、`ember-jitsi/`、`ember-zoom/` 等包的测试;
 - 在 Xvfb 虚拟显示 + PulseAudio 虚拟声卡里跑有头 Chromium,做 Teams 网页会议实测(`ember-meet`);
-- 自托管一个 Jitsi Meet(仅 IP、自签证书,`/opt/jitsi`)做 `ember-jitsi` 的实况测试,见下文「自建 Jitsi」;
-- 本地 whisper.cpp 语音识别(`ember-whisper`)和邀请页 https://107.173.80.39/ember/(`ember-invite`),见「怎么邀请炉灵进 Jitsi 会议」。
+- 自托管一个 Jitsi Meet(域名 `107-173-80-39.sslip.io`、Let's Encrypt 证书,`/opt/jitsi`)做 `ember-jitsi` 的实况测试,见下文「自建 Jitsi」;
+- 本地 whisper.cpp 语音识别(`ember-whisper`)和英文演示落地页 https://107-173-80-39.sslip.io/ember/(`ember-invite`),见「怎么邀请炉灵进 Jitsi 会议」;给外部试用者的英文说明在 [DEMO.md](DEMO.md)。
 
 | 项 | 值 |
 |---|---|
@@ -107,16 +107,16 @@ xvfb-run -a -s "-screen 0 1366x860x24" node ember-meet/index.mjs --url 'https://
 
 | 项 | 值 |
 |---|---|
-| 地址 | **https://107.173.80.39/**(仅 IP,没有域名;`http://` 自动 301 到 https) |
+| 地址 | **https://107-173-80-39.sslip.io/**(sslip.io 通配 DNS,解析到 107.173.80.39;`http://` 自动 301 到 https。直接用 IP 访问会报证书不匹配) |
 | 版本 | docker-jitsi-meet `stable-11509-1`(web / prosody / jicofo / jvb 四个容器;**没有** Jibri、Jigasi、转写) |
 | 目录 | `/opt/jitsi`(官方 release 解包),配置卷 `/opt/jitsi/.jitsi-meet-cfg`(属主 uid 1000,容器以 1000 运行) |
-| 配置 | `/opt/jitsi/.env`(root,600):`PUBLIC_URL=https://107.173.80.39`、`JVB_ADVERTISE_IPS=107.173.80.39`、`HTTP_PORT=80`、`HTTPS_PORT=443`、`ENABLE_LETSENCRYPT=0`、`ENABLE_AUTH=0`、`ENABLE_GUESTS=1`、`ENABLE_LOBBY=0`、`ENABLE_PREJOIN_PAGE=0`、`ENABLE_TRANSCRIPTIONS=0`、`ENABLE_RECORDING=0` |
+| 配置 | `/opt/jitsi/.env`(root,600):`PUBLIC_URL=https://107-173-80-39.sslip.io`、`JVB_ADVERTISE_IPS=107.173.80.39`、`HTTP_PORT=80`、`HTTPS_PORT=443`、`ENABLE_LETSENCRYPT=1`、`LETSENCRYPT_DOMAIN=107-173-80-39.sslip.io`、`LETSENCRYPT_EMAIL=liu_fengming@outlook.com`、`LETSENCRYPT_ACME_SERVER=letsencrypt`、`ENABLE_AUTH=0`、`ENABLE_GUESTS=1`、`ENABLE_LOBBY=0`、`ENABLE_PREJOIN_PAGE=0`、`ENABLE_TRANSCRIPTIONS=0`、`ENABLE_RECORDING=0` |
 | 密码 | `gen-passwords.sh` 生成,只在 `/opt/jitsi/.env` 里,不进 git |
-| 证书 | web 容器自带的自签证书 |
+| 证书 | **Let's Encrypt**(2026-12-03 签发,90 天;web 容器里 acme.sh 的 `acme-renewal` 服务自动续期,走 80 端口 HTTP-01)。证书在 `/opt/jitsi/.jitsi-meet-cfg/storage/web/acme-certs/`。改前的 `.env` 备份:`/opt/jitsi/.env.bak-*-pre-le`;acme.sh 缺省会去 ZeroSSL,所以显式设了 `LETSENCRYPT_ACME_SERVER=letsencrypt`。回退自签:`ENABLE_LETSENCRYPT=0`、`PUBLIC_URL` 改回,`docker compose up -d` |
 | 重启策略 | compose 里 `restart: unless-stopped`(四个服务都是);docker.service 已 enable,开机自起 |
 | 内存 | 空闲时约 365 MiB(jicofo ~166 MiB、jvb ~163 MiB、prosody ~20 MiB、web ~16 MiB) |
 
-**浏览器打开**:访问 `https://107.173.80.39/<房间名>`,浏览器会报证书不受信任(自签),点「高级 → 继续前往」即可。
+**浏览器打开**:访问 `https://107-173-80-39.sslip.io/<房间名>`,没有证书警告。
 无需登录,任何人知道房间名就能进(这是测试机,别在上面开正式会)。
 
 **启停 / 拆除**(root):
@@ -143,11 +143,15 @@ docker compose down               # 拆掉容器和网络(配置卷 .jitsi-meet-
 
 给普通参会者的步骤(只能邀请进**本服务器**上的会议):
 
-1. 浏览器打开 **https://107.173.80.39/ember/**(自签证书:点「高级 → 继续前往」)。只输 `/ember` 也行,会 301 到 `/ember/`。
-2. 「会议房间名或会议链接」填房间名(如 `my-meeting`),或整条链接 `https://107.173.80.39/my-meeting`。
+落地页现在是**英文**(给 Robbie 等外部试用者,步骤见 [DEMO.md](DEMO.md)):「Start a meeting with Ember」一键开随机房间(`ember-demo-<词>-<词>-<4 位>`)、bot 先进、新标签页打开会议;「Add a demo speaker」勾上时,第一个真人进会后再起一个模拟参会者「Demo Speaker」(`ember-jitsi/tool/demo-speaker.mjs`,假麦把 `.data/ember-meet/demo-en.wav` 念一遍后静音;中文会议念 `speaker.wav`);状态面板(bot 是否在会 / 是否在转写 / 最后一次转写时间 / 演示说话人状态)和「Make Ember leave」。`?code=<邀请码>` 预填邀请码(读完立刻从地址栏抹掉),可以把一条链接直接发给对方。语言下拉:English(缺省)/ 中文 / Auto-detect —— 决定 bot 的聊天语言(`EMBER_LANG`,auto 按英文)和 whisper 语言(en / zh / auto)。
+
+手动邀请进已有房间:
+
+1. 浏览器打开 **https://107-173-80-39.sslip.io/ember/**。只输 `/ember` 也行,会 301 到 `/ember/`。
+2. 「Room name or meeting link」填房间名(如 `my-meeting`),或整条链接 `https://107-173-80-39.sslip.io/my-meeting`(写 IP 的旧链接 `https://107.173.80.39/…` 也认)。
    房间名只能用字母、数字和 `- _ .`,最长 64 字符;别的服务器(如 meet.jit.si)的链接会被拒绝。
-3. 「邀请码」填管理员给的码;「会议语言」一般选「中文」(也可「自动」/English),点「邀请」。几秒后(实测 3 s)炉灵出现在参会者列表,并在聊天里发一条入会公告。
-4. 自己用浏览器进同一个会议:`https://107.173.80.39/<房间名>`,填显示名,开麦正常说话即可。
+3. 「Invite code」填管理员给的码;「Meeting language」选「中文」(中文会议:bot 叫「炉灵」、中文公告和命令)或 English(bot 叫「Ember」、全英文),点「Invite Ember」。几秒后(实测 3 s)bot 出现在参会者列表,并在聊天里发一条入会公告。
+4. 自己用浏览器进同一个会议:`https://107-173-80-39.sslip.io/<房间名>`,填显示名,开麦正常说话即可。
    **不用发「同意」**:现在缺省 `EMBER_CONSENT=off`,在场的人都视为已同意,发言直接转写(转写进账本前去掉人名)。
 5. 在会议聊天里 @ 它(私信给炉灵不用 @):
    - `@炉灵 问 刚才定了什么?` —— 回答发在公开聊天;
@@ -155,12 +159,22 @@ docker compose down               # 拆掉容器和网络(配置卷 .jitsi-meet-
    - `@炉灵 结束` —— 散会回执,炉灵离会,会中账本清空;`@炉灵 帮助` —— 命令列表(私信回给你)。
 6. 也可以回到邀请页点「让炉灵离开」(同样要填房间名和邀请码)。会里没有真人超过 2 分钟它会自己走,最长在会 180 分钟。
 
-限制:同时最多 **2 个** bot(第 3 个返回「忙」);同一来源 10 分钟内错码 5 次就锁 10 分钟(全局 30 次)。
+英文模式的命令:`@Ember help` / `@Ember <问题>`(或 `@Ember ask …`、以「Ember,」开头)/ `@Ember minutes` / `@Ember approve D1` / `@Ember end`;中文命令照常可用。英文模式下 DeepSeek 的回答和纪要用英文写(answer / minutes skill 的系统提示末尾追加语言指令,经 `ctx.lang`,没动 `ember/core/gate/`),纪要标题 `Minutes · no attribution`。
+
+限制:同时最多 **2 个** bot,bot + 演示说话人进程总数最多 **3 个**(`EMBER_INVITE_MAX_PROCS`;到上限时演示说话人显示 unavailable,bot 照常;实测 3 个 Chromium 约占 850 MB,余量 ~1.7 GB);同一来源 10 分钟内错码 5 次就锁 10 分钟(全局 30 次)。
 
 **管理员**:邀请码在 `/etc/ember/invite.env`(root,600,`EMBER_INVITE_CODE=…`),查看:`ssh ember-test 'sudo cat /etc/ember/invite.env'`;
 改码后 `systemctl restart ember-invite`。服务:`ember-invite.service`(`ember-jitsi/invite/server.mjs`,unix socket 给 Jitsi web 容器里的 nginx 反代,
 `deploy/ember-test/invite/install.sh` 安装,`custom-meet.conf` 里 `absolute_redirect off;` 让 `/ember` 的 301 用相对地址),日志 `journalctl -u ember-invite`。
 想恢复旧的同意闸门(只转写发过 `@炉灵 同意` 的人、回答只私信):在 `/etc/ember/ember.env` 加 `EMBER_CONSENT=on`,再 `systemctl restart ember-invite`。
+
+### 英文演示冒烟测试(demo-check)
+
+```bash
+bash deploy/ember-test/demo-check.sh      # 以 ember 在 /opt/lares 里跑;邀请码从 /etc/ember/invite.env 读进进程,不打印
+```
+
+走真的邀请服务:`/api/start`(lang=en、demo speaker)→ 模拟参会者「Checker」(xvfb 里有头 Chromium)进会读聊天 → 检查 Ember 在列表、英文公告、Demo Speaker 念完、whisper 有转写 → `@Ember what is the budget?` 英文回答提到预算 → `@Ember minutes` / `approve D1` 英文纪要 → `@Ember end` 回执、bot 和说话人都退出。每步 PASS / FAIL,最后打印回答和纪要原文;全过退出 0。2026-12-03 实测 13/13 PASS,约 4 分钟。演示用 WAV 在 Windows 上 `pwsh -File ember-meet/sim/make-wav.ps1 -Lang en -Out .data/ember-meet/demo-en.wav -RepeatGapSec 2` 生成(SAPI Zira,约 51 s,虚构 Project Lantern / 3 月 15 日 / 42,000 美元 / 外包测试的分歧),拷到服务器同路径并 `chown ember`。
 
 ### 本地语音识别(whisper.cpp)
 
@@ -198,7 +212,7 @@ bash deploy/ember-test/jitsi-live.sh --asr whisper --consent on      # 旧行为
 # 其余参数传给 ember-jitsi/tool/live-selfhost.mjs:--room my-test --speak-sec 90 --whisper-lang zh …
 ```
 
-它会:从 `/etc/ember/ember.env` 加载 DeepSeek env(丢掉任何 `*DASHSCOPE*` 变量)、设 `EMBER_JITSI_INSECURE_TLS=1`,在 `xvfb-run` 里起模拟真人「测试用户」
+它会:从 `/etc/ember/ember.env` 加载 DeepSeek env(丢掉任何 `*DASHSCOPE*` 变量)、严格校验 TLS(不再设 `EMBER_JITSI_INSECURE_TLS`),在 `xvfb-run` 里起模拟真人「测试用户」
 (Playwright Chromium)进房间,再起炉灵 bot。whisper 模式下「测试用户」的假麦循环播放 **中文**会议发言 `.data/ember-meet/speaker.wav`
 (Windows 上 `pwsh -File ember-meet/sim/make-wav.ps1`,缺省 `-Lang zh`,SAPI Huihui,约 34 s,虚构「星河项目」、12 月 20 日截止、预算八万元;
 scp 到服务器同路径并 `chown ember`),第二个模拟用户「旁听者」播放英文 `/opt/whisper/bench/neg.wav`。检查项:
@@ -211,7 +225,7 @@ scp 到服务器同路径并 `chown ember`),第二个模拟用户「旁听者」
 
 **已知限制**
 
-- **自签证书**:浏览器要手动接受;bot 和模拟用户靠 `EMBER_JITSI_INSECURE_TLS=1` 接受。
+- 证书是 Let's Encrypt 的,bot / 模拟用户都严格校验 TLS;只有回退到自签证书时才需要 `EMBER_JITSI_INSECURE_TLS=1`(邀请服务里是 `EMBER_INVITE_INSECURE_TLS=1`)。
 - 模拟用户和 JVB 在同一台机器上,选中的候选对是 docker 网内的 `172.18.0.x:10000/udp`。外网那条路用 Windows 上的探针测过(2026-12-03):
   `$env:JITSI_URL='https://107.173.80.39'; $env:EMBER_JITSI_INSECURE_TLS='1'; node ember-jitsi/tool/media_probe.mjs x.wav` → 双方 `pair=107.173.80.39:10000/udp/srflx`、ICE connected、有 RTP 音频字节。
 - 无认证:任何人都能进任何房间(邀请 bot 要码,进会不要)。

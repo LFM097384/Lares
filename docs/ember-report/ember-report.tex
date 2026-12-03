@@ -191,15 +191,19 @@ changed on the basis of these probes.
 \section{The test deployment and how to try it}
 
 A test server (Ubuntu 24.04, 4 vCPU, 3.8\,GB RAM, New York) runs a self-hosted
-Jitsi Meet with no login, a self-signed certificate and the whisper server.
-% TODO verify: planned landing page; deploy/ember-test/DEMO.md did not exist when this was written.
-To try Ember, open \url{https://107-173-80-39.sslip.io/ember/}. It is an
-English landing page with a button ``Start a meeting with Ember'' and an option
-to add a simulated demo speaker, so one person can see the full loop alone.
-Join the meeting in the browser, speak, and mention Ember in the chat to ask
-what was decided or to request minutes. Minutes are drafted and released to
-the chat once a participant approves them. This is a test machine, so please do
-not hold a confidential meeting on it.
+Jitsi Meet with no login, a Let's Encrypt certificate and the whisper server.
+To try Ember, open \url{https://107-173-80-39.sslip.io/ember/} (a shared link
+of the form \texttt{.../ember/?code=...} fills in the invite code). It is an
+English landing page. ``Start a meeting with Ember'' opens a fresh random room
+in a new tab with Ember already joining, and the landing page stays open as a
+status panel. With ``Add a demo speaker'' ticked, a simulated participant reads
+a short fictional meeting snippet (about 50 seconds) once you are in the room,
+so one person can see the full loop alone. Questions go in the meeting chat,
+for example \texttt{@Ember what is the budget?}; \texttt{@Ember minutes} sends
+a draft privately, \texttt{@Ember approve D1} releases it to the chat, and
+\texttt{@Ember end} ends the session. A one-page guide is in
+\texttt{deploy/ember-test/DEMO.md}. This is a test machine, so please do not
+hold a confidential meeting on it.
 
 Every live run so far used simulated participants. On the self-hosted Jitsi,
 Ember joined, posted its announcement,

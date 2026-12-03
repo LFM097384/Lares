@@ -148,7 +148,7 @@ node --test ember-meet/        # 28 个：链接识别、字幕去重、聊天�
 
 真会冒烟见 [`LIVE-TEST.md`](LIVE-TEST.md)。
 
-## 验证了什么（2026-11）
+## 验证了什么（2026-11 / 2026-12）
 
 已验证：
 
@@ -156,15 +156,16 @@ node --test ember-meet/        # 28 个：链接识别、字幕去重、聊天�
 - `env/setup-wsl.sh` 在 WSL2 Ubuntu 24.04 上跑通：Xvfb、PulseAudio、Playwright 1.64.1、Chromium 156，有头自检成功。
 - **真 Teams 可达性**（`tool/reachability.mjs`，不登录）：自动化 Chromium 打开 `https://teams.microsoft.com` 能正常渲染，会跳到微软登录页，没有被识别成自动化而拦下。打开 `teams.live.com/meet/<号>` 能渲染启动页。
 - **真 Teams 入会前半段**：在 teams.live.com 上用一个**不存在**的会议号，无头 Chromium 走通了启动页（`joinOnWeb`）、填显示名、关摄像头 / 麦克风（实测开关状态由 on 变 off）和点「立即加入」。Teams 随后显示「找不到此会议」，adapter 给出 `not_found`。炉灵和 sim speaker 都这样跑过。
+- **真 Teams 会议（2026-12-03，teams.live.com）**：大厅、组织者放行、打开实时字幕、读字幕都在真会里走通，日志里有来自 3 位说话人的 `caption_final` 事件。那次往 Teams 聊天发消息失败；聊天的选择器修复已提交，**尚未在真会里验证**。
 
 未验证：
 
-- 真会里的大厅、放行、实时字幕菜单、字幕 DOM、聊天面板、离开。这些都需要一个真会议，见 [`LIVE-TEST.md`](LIVE-TEST.md)。
+- 真会里的聊天面板（发送失败后提交的选择器修复）和离开。需要一个真会议，见 [`LIVE-TEST.md`](LIVE-TEST.md)。（大厅、放行和实时字幕已于 2026-12-03 在 teams.live.com 真会里验证，见上。）
 - 中文字幕效果、长会稳定性、工作 / 学校租户的策略差异，以及 `env/run-wsl.ps1` 端到端跑真会。
 
 ## 局限
 
-- **选择器很脆**。Teams 网页的 `data-tid` 和文案随时会改，改了就进不去或读不到字幕。所有选择器集中在 `adapters/teams-selectors.mjs`，大多取自开源项目 Vexa（Apache-2.0）。在真 Teams 上只核对了启动页和预加入页（见下文）；大厅、字幕、聊天、离开这几处都没有在真会里核对过。
+- **选择器很脆**。Teams 网页的 `data-tid` 和文案随时会改，改了就进不去或读不到字幕。所有选择器集中在 `adapters/teams-selectors.mjs`，大多取自开源项目 Vexa（Apache-2.0）。在真 Teams 上核对了启动页、预加入页、大厅、放行和字幕（2026-12-03，见上文）；聊天和离开还没有在真会里核对过。
 - **要组织者允许实时字幕**，而且**字幕语言很关键**。Teams 按「会议口语」只识别一种语言；中英混说时，另一种语言会被识别成乱码。组织者或租户策略可以禁用字幕，禁用后炉灵只能用聊天（`ready` 事件里 `captions:false`，聊天里也会说明）。
 - **必须由组织者从大厅放行**。访客默认进大厅；默认等 15 分钟，超时就退出。
 - **租户策略可能挡掉访客**，也可能**关闭匿名加入**（「Anonymous users can join a meeting」= 关）。遇到这两种情况，没登录的浏览器根本进不了会，ember-meet 目前不做登录。
