@@ -75,6 +75,10 @@ export const LOBBY_TEXT = [
   'text=/You\'re in the lobby/i',
   'text=/会议中的某人.{0,6}(?:很快|稍后|马上).{0,4}让你进入/',
   'text=/(?:有人|某人).{0,8}让你进入/',
+  // 2026-12 teams.live.com 中文界面实测:「炉灵，你好。等会议开始时，有人会让你加入会议的。」
+  'text=/(?:有人|某人).{0,8}让你加入/',
+  'text=/等会议开始时/',
+  'text=/When the meeting starts,? someone will let you in/i',
   'text=/正在等待.{0,8}(?:允许|让你)/',
   '[data-tid="lobby-screen"]',
 ];
