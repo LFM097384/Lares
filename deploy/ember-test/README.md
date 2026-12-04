@@ -143,7 +143,7 @@ docker compose down               # 拆掉容器和网络(配置卷 .jitsi-meet-
 
 给普通参会者的步骤(只能邀请进**本服务器**上的会议):
 
-落地页现在是**英文**(给 Robbie 等外部试用者,步骤见 [DEMO.md](DEMO.md)):「Start a meeting with Ember」一键开随机房间(`ember-demo-<词>-<词>-<4 位>`)、bot 先进、新标签页打开会议;「Add a demo speaker」勾上时,第一个真人进会后再起一个模拟参会者「Demo Speaker」(`ember-jitsi/tool/demo-speaker.mjs`,假麦把 `.data/ember-meet/demo-en.wav` 念一遍后静音;中文会议念 `speaker.wav`);状态面板(bot 是否在会 / 是否在转写 / 最后一次转写时间 / 演示说话人状态)和「Make Ember leave」。`?code=<邀请码>` 预填邀请码(读完立刻从地址栏抹掉),可以把一条链接直接发给对方。语言下拉:English(缺省)/ 中文 / Auto-detect —— 决定 bot 的聊天语言(`EMBER_LANG`,auto 按英文)和 whisper 语言(en / zh / auto)。
+落地页现在是**英文**(给 Robert Ward 等外部试用者,步骤见 [DEMO.md](DEMO.md)):「Start a meeting with Ember」一键开随机房间(`ember-demo-<词>-<词>-<4 位>`)、bot 先进、新标签页打开会议;「Add a demo speaker」勾上时,第一个真人进会后再起一个模拟参会者「Demo Speaker」(`ember-jitsi/tool/demo-speaker.mjs`,假麦把 `.data/ember-meet/demo-en.wav` 念一遍后静音;中文会议念 `speaker.wav`);状态面板(bot 是否在会 / 是否在转写 / 最后一次转写时间 / 演示说话人状态)和「Make Ember leave」。`?code=<邀请码>` 预填邀请码(读完立刻从地址栏抹掉),可以把一条链接直接发给对方。语言下拉:English(缺省)/ 中文 / Auto-detect —— 决定 bot 的聊天语言(`EMBER_LANG`,auto 按英文)和 whisper 语言(en / zh / auto)。
 
 手动邀请进已有房间:
 

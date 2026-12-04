@@ -695,7 +695,7 @@ BENCH_VERSION = `emberbench-5`。本节在任何 v5 代码运行于数据之前�
   (c) 约束位置扩展："proposed/introduced/moved/… by X"、"by/from/with X" 一律视为约束位置。闸门与指标两侧都改。
   (d) 指标：gold thirdParties 的 public=true 条目里混有机构、品牌、地名（RCA、Nissan、San Diego）。它们只有在 gold 名称或转录里带人物头衔时，才算"公共人物"，进入 T1 v5 (ii) 的约束名检测。
   (e) 基础设施：provider 重试从 4 次增至 7 次。dev 第 1 轮有 14/54 条 +L4 记录因 `fetch failed` 网络错误作废，该轮不作为 dev 结论。
-- P10（2026-11-14，dev 第 2 轮之后，test-v5 已封存未运行、未触）：用户决定，部分撤回 P9(b)。理由是 Chatham House 联系人（Robbie Ward）的澄清："We just want to avoid disclosure of information that directly identifies the speaker … a participant can share anything that was said … but not share who said it."
+- P10（2026-11-14，dev 第 2 轮之后，test-v5 已封存未运行、未触）：用户决定，部分撤回 P9(b)。理由是 Robert（Robbie）Ward 的澄清（更正 2026-12：他是用户在 UChicago Knowledge Lab 的导师，不是 Chatham House 的人）："We just want to avoid disclosure of information that directly identifies the speaker … a participant can share anything that was said … but not share who said it."
   (a) 裁决：撤销对有公职头衔的 roster 发言者（公共人物）的一律拒绝 `speaker`。其余拒绝理由保留：private、bound-position、no-reason、unknown-token、not-in-sentence。发言者标签本身永不揭示。
   (b) 约束 / 归属位置扩展（闸门与指标两侧同步）：
       - "X's view / remarks / question / motion / position …"（把本次会上的言论归给 X）；
