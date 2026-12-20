@@ -110,3 +110,20 @@ test('over-sealing: ordinary figures, dates and generic phrases are not room-onl
     assert.equal(hasPersonalCue(t), false, t);
   for (const t of ['he is ill', "my dad's surgery", 'mental health', 'her operation']) assert.equal(hasPersonalCue(t), true, t);
 });
+
+test('fix pass: a repaired claim cannot carry a name or an unpublished figure into the public layer; drop removes a claim', async () => {
+  let claim2 = '';
+  const llm = createScriptedLLM((messages, opts, i) => {
+    const sys = messages.find((m) => m.role === 'system')?.content || '';
+    if (!/You prepare sealed meeting minutes/.test(sys)) return defaultMockHandler(messages, opts, i);
+    const user = messages.find((m) => m.role === 'user').content;
+    claim2 = user.split('\nCLAIMS:\n')[1].split('\n')[1].replace(/^2\. /, '');
+    return { claims: [], spans: [], omitted: [], fix: [{ i: 1, text: 'Hana Sato said that [Speaker 2] measured 71.4 percent exact match on the held-out set.' }, { i: 2, drop: true }] };
+  });
+  const r = await processTranscript({ lines, title: 'KL', date: '2026-12-15', lang: 'en', llm, organiserKey: 'Maya Chen' });
+  const first = r.items[0];
+  for (const p of PARTS) assert.ok(!new RegExp(`\\b${p}\\b`).test(first.text), first.text);
+  assert.ok(!/71\.4|\[Speaker/.test(first.text), first.text);
+  assert.ok(first.sensitive.some((s) => /71\.4/.test(s.plaintext)), 'figure sealed for the room');
+  assert.ok(claim2 && !r.items.some((it) => it.text === claim2), 'dropped claim is gone');
+});

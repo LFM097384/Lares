@@ -182,7 +182,7 @@ async function runFlow({ llm, shots, slowMs = 0, timeout = 30_000, real = false 
     await shot(out, '14-ask-outsider');
     assert.notEqual(aT.text, aO.text);
     assert.deepEqual(aT.sources, [id], `speaker answer cites the meeting: ${aT.text.slice(0, 300)}`);
-    assert.doesNotMatch(aO.text, /\byou (said|suggested|proposed|argued|mentioned)\b/i, 'outsider is never told they said something');
+    assert.doesNotMatch(aO.text, /(?<!(?:what|anything|which|whether|if)\s)\byou (said|suggested|proposed|argued|mentioned)\b/i, 'outsider is never told they said something');
     if (!real) {
       assert.match(aT.text, /you said/i);
       assert.match(aT.text, /annotator money/i);

@@ -85,7 +85,8 @@ const ALIGN_PROMPT = `You prepare sealed meeting minutes. You get the transcript
    "identifying" — any other detail that would single out one member (role, seniority, a distinctive circumstance).
    Copy each span EXACTLY as it appears in the claim (a phrase or number). Never mark a generic phrase ("a participant", "a named participant") as a span. If the claim is mostly room-only, return {"i":N,"whole":true} instead. When nothing is room-only, return no span: most claims have none.
 3. omitted: PRIVATE matters from the LINES that NO claim covers (personal / family / health matters, the reason for an absence, a confidential result; never ordinary meeting content, logistics or opinions), each as one IMPERSONAL sentence that names nobody: refer to any person only as "a participant" (never a token like [Speaker 2], never a label like S3, never a name; do not say who said it), with the speaker labels of the lines it came from in "s".
-Never output real names. Output only JSON: {"claims":[{"i":1,"s":["S2"]}],"spans":[{"i":3,"text":"...","category":"personal"},{"i":5,"whole":true,"category":"personal"}],"omitted":[{"text":"...","s":["S4"]}]}`;
+4. fix: claims that MISSTATE the LINES: they contradict them, merge two different people's points into one statement as if one view, swap what was said, or are garbled / ungrammatical. For each such claim give {"i":N,"text":"corrected claim"} in the same impersonal style as the claims (no names, no tokens, no S-labels, never who said it), faithful to the lines; or {"i":N,"drop":true} when it cannot be repaired. Most claims need no fix; do not restyle correct ones.
+Never output real names. Output only JSON: {"claims":[{"i":1,"s":["S2"]}],"spans":[{"i":3,"text":"...","category":"personal"},{"i":5,"whole":true,"category":"personal"}],"omitted":[{"text":"...","s":["S4"]}],"fix":[{"i":7,"text":"..."},{"i":9,"drop":true}]}`;
 
 async function llmAlign(llm, claims, maskedLines) {
   const codes = new Map(); // label → S#
@@ -108,7 +109,14 @@ async function llmAlign(llm, claims, maskedLines) {
     const text = String(r?.text ?? '').trim();
     if (text) omitted.push({ topic: String(r?.topic ?? '').trim(), text, provenance: labels(r) });
   }
-  return { prov, spans, whole, omitted };
+  const fix = new Map(); // i → corrected text | null (drop)
+  for (const r of Array.isArray(data?.fix) ? data.fix : []) {
+    const i = Number(r?.i) - 1, text = String(r?.text ?? '').trim();
+    if (i < 0 || i >= claims.length) continue;
+    if (r?.drop === true || r?.drop === 'true') fix.set(i, null);
+    else if (text.length >= 8 && text !== claims[i]) fix.set(i, text);
+  }
+  return { prov, spans, whole, omitted, fix };
 }
 const claimText = (c) => (typeof c === 'string' ? c : String(c?.text ?? ''));
 
@@ -208,8 +216,20 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   // provenance
   const maskedLines = clean.map((l) => ({ speaker: l.speaker, text: redactPII(P.mask(l.text).text, cap.transcript.roster || []) }));
   const claimsForAlign = items.map((i) => unmask(i.gateText));
-  let al = { prov: new Map(), spans: new Map(), whole: new Map(), omitted: [] };
+  let al = { prov: new Map(), spans: new Map(), whole: new Map(), omitted: [], fix: new Map() };
   if (llm) { try { al = await llmAlign(llm, items.map((i) => i.gateText), maskedLines); } catch { /* lexical fallback */ } }
+  // faithfulness repair: a claim the alignment pass found misstating the lines is replaced (or dropped). The repaired
+  // text goes through the gate's own finaliser and is then de-attributed like the room layer (no private name can enter
+  // the public layer this way); the deterministic backstops below still seal any confidential figure or personal clause.
+  for (const [i, fixed] of al.fix || []) {
+    const it = items[i];
+    if (fixed == null) { it._drop = true; continue; }
+    const safe = roomText(P.finalize(fixed));
+    if (it.text === WITHHELD) { it.sensitive = [{ placeholderText: WITHHELD, plaintext: safe }]; continue; }
+    it.text = safe; it.gateText = safe; it.names = []; it.sensitive = [];
+    al.spans.delete(i); al.whole.delete(i);
+    claimsForAlign[i] = safe;
+  }
   // room-only material → sealed for the room (participants + organiser). Sources: the alignment pass (LLM) and the
   // deterministic backstop (personal / health / pay cues; numbers a speaker put under confidentiality), which applies
   // with or without an LLM. A block that is mostly room-only is sealed whole under the neutral "Room-only" topic.
@@ -241,7 +261,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
        kind: 'fact', text: WITHHELD, gateText: masked, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(o.text) }], names: [], provenance: checkedProvenance(o.provenance, roomText(o.text), clean), why: 'room-only' });
   }
   for (const l of clean) delete l._terms;
-  const outItems = items.map(({ gateText, why, ...rest }) => rest); // eslint-disable-line no-unused-vars
+  const outItems = items.filter((it) => !it._drop).map(({ gateText, why, _drop, ...rest }) => rest); // eslint-disable-line no-unused-vars
 
   const meta = { meetingId: randomUUID(), title: String(title), date: date || new Date(ts).toISOString().slice(0, 10), lang: L, policy: POLICY, participants: labels.map((_, i) => `p${i + 1}`) };
   const source = { v: 1, meta, items: outItems, speakers: labels, organiserKey: organiserKey ?? null };
