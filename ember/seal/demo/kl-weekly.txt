@@ -1,0 +1,67 @@
+# Knowledge Lab weekly research meeting (fictional demo transcript, about 25 minutes)
+Maya Chen: Okay, let's start. Thanks everyone for joining. We have four things today: Priya's replication results, the annotation protocol, the workshop budget, and the reading for next week.
+Maya Chen: Before we start, any scheduling issues for the next two weeks?
+Kofi Okafor: Yes, one from me. I'll be out for my dad's surgery next week, so I won't be at Tuesday's meeting and I'll be slow on email.
+Maya Chen: Of course, take the time you need. We'll move anything urgent off your plate.
+Kofi Okafor: Thanks. Hana already agreed to cover the annotation queue while I'm away.
+Hana Sato: Yes, that's fine. Just send me the batch list before you go.
+Maya Chen: Great. Priya, do you want to start with the replication?
+Priya Natarajan: Sure. So this is still unpublished, please keep it inside the group for now.
+Priya Natarajan: On the held-out set, the retrieval-augmented model reaches 71.4 percent exact match, against 58.9 percent for the baseline.
+Priya Natarajan: That's a gain of about twelve and a half points, which is much larger than what we reported in the workshop paper.
+Tomas Rivera: That's a big jump. How many runs is that over?
+Priya Natarajan: Five seeds. The spread is small, under one point across seeds.
+Tomas Rivera: And the held-out set, is that the one we built in March or the new one?
+Priya Natarajan: The new one, the 1,200 questions Hana and Kofi annotated.
+Hana Sato: Which is part of why I want to talk about the protocol, because I'm not sure the new set is comparable to the March one.
+Maya Chen: Let's hold that for the next item. Priya, anything else on the result?
+Priya Natarajan: Only that the gain mostly comes from the long-tail questions. On frequent entities the two systems are almost tied.
+Kofi Okafor: That matches what we saw in the error analysis. The baseline basically guesses on rare entities.
+Maya Chen: Okay. That's encouraging. Let's not circulate the 71.4 number outside the lab until the camera-ready is decided.
+Priya Natarajan: Agreed.
+Maya Chen: Second item, the annotation protocol. Hana, go ahead.
+Hana Sato: So my concern is methodological. For the new set we let annotators see the model's candidate answers while labelling.
+Hana Sato: I think that biases the labels toward the model. If the annotator sees a plausible candidate, they accept it more often.
+Tomas Rivera: I disagree, at least partly. Showing candidates was the only way to get through 1,200 items in three weeks.
+Tomas Rivera: And we measured agreement. Inter-annotator agreement was 0.81 kappa, which is high.
+Hana Sato: High agreement doesn't rule out shared bias. Two people looking at the same suggestion will agree with each other and with the model.
+Tomas Rivera: That's fair in principle, but then every assisted annotation study has the same problem.
+Hana Sato: Yes, and the good ones run a blind subsample to estimate the bias. We didn't.
+Priya Natarajan: If the labels lean toward the model, that would inflate exactly the gain I just reported.
+Tomas Rivera: Maybe a little, but not twelve points. The baseline also gets to propose candidates.
+Hana Sato: Only the retrieval model's candidates were shown. That's the asymmetry I'm worried about.
+Tomas Rivera: Okay, that I didn't know. That does change things.
+Kofi Okafor: I can confirm that. The interface only showed the retrieval model's top three.
+Maya Chen: So what would settle it? A blind re-annotation of a subsample?
+Hana Sato: Yes. Two hundred items, labelled without any candidates, by people who didn't do the first round.
+Tomas Rivera: I still think the protocol was defensible, but I agree we need the blind subsample before we claim anything.
+Maya Chen: Good. Let's make that a decision then.
+Maya Chen: Decision: we run a blind re-annotation of 200 items before the result goes into any paper. Hana owns it, and it's due by January 15.
+Hana Sato: January 15 works if I can get two annotators from outside the project.
+Maya Chen: That brings us to the budget.
+Maya Chen: For the workshop in March we have 18,500 dollars left in the grant line, and that has to cover travel, the venue and the annotators.
+Tomas Rivera: On the budget, I'd say we spend the annotator money first. Paying two outside annotators for the blind subsample is about 2,400 dollars, and that protects the main result.
+Tomas Rivera: I'd rather cut one conference trip than skimp on the re-annotation.
+Priya Natarajan: I'm okay with that, as long as the student travel isn't the thing that gets cut.
+Maya Chen: Student travel stays. If we need to cut, we cut my trip to the second workshop.
+Kofi Okafor: The venue quote came in at 6,800, which is more than we planned.
+Maya Chen: Can you ask whether the department room is free instead?
+Kofi Okafor: I can, but I'll do it the week after next, given my leave.
+Maya Chen: That's fine. Hana, can you get quotes from the two annotators this week so we know the real number?
+Hana Sato: Yes, I'll have them by Friday.
+Tomas Rivera: And let's keep a small reserve, maybe 1,000 dollars, for compute if the re-annotation changes the evaluation.
+Maya Chen: Agreed. Reserve of 1,000 for compute.
+Maya Chen: Last item, the reading for next week. Tomas, you suggested something?
+Tomas Rivera: Yes. I'd like us to read Daniel Kahneman's paper on noise in human judgement, the one with Sibony and Sunstein.
+Tomas Rivera: It's directly relevant to the annotation discussion. Kahneman argues that noise is as big a problem as bias and much less studied.
+Hana Sato: That's a good choice. Their idea of a noise audit is basically what a blind subsample does.
+Priya Natarajan: Could we also add a recent paper on annotation artefacts in question answering? Something more technical alongside it.
+Tomas Rivera: Sure, the Kahneman piece is short, we can do both.
+Maya Chen: Great. Priya, can you pick the technical paper and send it round by Monday?
+Priya Natarajan: Will do.
+Maya Chen: Anything else before we close?
+Kofi Okafor: Just a reminder that the server maintenance window is Thursday night, so don't schedule long training runs then.
+Priya Natarajan: Good to know, my seed sweeps would have hit that.
+Maya Chen: Okay. To summarise: the result stays internal, Hana runs the blind re-annotation by January 15, annotator money comes first in the budget with a 1,000 dollar reserve, and next week we read Kahneman plus Priya's pick.
+Maya Chen: Kofi, all the best to your dad. We'll see everyone next week.
+Kofi Okafor: Thanks, Maya. See you all.
