@@ -501,7 +501,7 @@ async function screenAsk() {
   const notice = h('div', { class: 'notice', id: 'ask-notice' }, h('span', {}, '🔑'), h('div', {}, h('b', {}, t('ask.notice')), h('div', { class: 'small', id: 'ask-count' }, t('ask.loading'))));
   let ctxP = buildContext().then((c) => { notice.querySelector('#ask-count').textContent = t('ask.noticeMore', { n: c.length }); return c; });
   const examples = h('div', { class: 'examples' }, ['ask.ex1', 'ask.ex2', 'ask.ex3'].map((k) => h('button', { class: 'btn sm', onclick: () => { input.value = t(k); ask(); } }, t(k))));
-  const drawHistory = () => { chat.replaceChildren(...S.chat.map((x) => x.el)); if (S.chat.length) examples.classList.add('hidden'); };
+  const drawHistory = () => { chat.replaceChildren(...S.chat.map((x) => x.el)); if (S.chat.length) { examples.classList.add('hidden'); document.getElementById('ask-empty')?.classList.add('hidden'); } };
   async function ask() {
     const q = input.value.trim(); if (!q) return;
     input.value = ''; send.disabled = true;
@@ -539,7 +539,7 @@ async function screenAsk() {
   }
   send.onclick = ask;
   input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) ask(); };
-  view.replaceChildren(h('div', { class: 'narrow', style: 'max-width:760px' }, h('h1', {}, t('ask.title')), notice, S.chat.length ? null : h('p', { class: 'muted', style: 'text-align:center;margin-top:40px' }, t('ask.empty')), examples, chat),
+  view.replaceChildren(h('div', { class: 'narrow', style: 'max-width:760px' }, h('h1', {}, t('ask.title')), notice, h('p', { class: 'muted', id: 'ask-empty', style: 'text-align:center;margin-top:40px' }, t('ask.empty')), examples, chat),
     h('div', { class: 'composer' }, h('div', { class: 'composer-in' }, input, send)));
   drawHistory();
   input.focus();
