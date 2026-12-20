@@ -1,0 +1,61 @@
+// 测试工具:临时数据目录里起一个 hub(mock LLM),以及一个带 cookie 的 API 客户端(用 Node WebCrypto 签名登录)。
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createHub } from '../server/app.mjs';
+import { makeLLM } from '../server/llm.mjs';
+import * as seal from '../server/seal-adapter.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const REPO = path.join(HERE, '..', '..');
+
+export async function startHub({ demo = false, llm } = {}) {
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), 'ember-hub-test-'));
+  const hub = await createHub({ dataDir, llm: llm || makeLLM({ mode: 'mock' }), demo });
+  const port = await hub.listen(0);
+  return { hub, dataDir, base: `http://127.0.0.1:${port}`, close: async () => { await hub.close(); rmSync(dataDir, { recursive: true, force: true }); } };
+}
+
+export function client(base) {
+  let cookie = '';
+  async function call(p, { method = 'GET', body, raw = false } = {}) {
+    const res = await fetch(base + p, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const sc = res.headers.get('set-cookie');
+    if (sc) cookie = sc.split(';')[0].endsWith('=') ? '' : sc.split(';')[0];
+    if (raw) return res;
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, data };
+  }
+  return { call, get cookie() { return cookie; } };
+}
+
+export async function signLogin(identity, text) {
+  const key = await crypto.subtle.importKey('jwk', identity.sig.privateJwk, { name: 'Ed25519' }, false, ['sign']);
+  return Buffer.from(await crypto.subtle.sign({ name: 'Ed25519' }, key, new TextEncoder().encode(text))).toString('base64url');
+}
+
+export async function register(c, name) {
+  const identity = await seal.generateIdentity({ name });
+  const { data: ch } = await c.call('/api/auth/challenge');
+  const signature = await signLogin(identity, ch.prefix + ch.challenge);
+  const r = await c.call('/api/auth/register', { method: 'POST', body: { identity: seal.publicIdentity(identity), challenge: ch.challenge, signature } });
+  if (r.status !== 200) throw new Error(`register ${r.status} ${JSON.stringify(r.data)}`);
+  return identity;
+}
+
+export async function waitReady(c, id, ms = 120_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const { data } = await c.call(`/api/meetings/${id}`);
+    if (data.status !== 'processing') return data;
+    if (Date.now() > end) throw new Error('timeout waiting for meeting');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+export function demoTranscript() {
+  const real = path.join(REPO, 'ember', 'seal', 'demo', 'kl-weekly.txt');
+  return readFileSync(existsSync(real) ? real : path.join(HERE, '..', 'tool', 'demo-transcript.txt'), 'utf8');
+}
+export { seal };

@@ -1,0 +1,14 @@
+// ember-hub · 封存库的唯一入口:ember/seal/(seal-core 维护,本目录不改它)。
+// 浏览器从 /lib/seal/ 载入同一份同构模块(identity.mjs / artefact.mjs / util.mjs,只用 WebCrypto)。
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const SEAL_DIR = path.join(HERE, '..', '..', 'ember', 'seal');
+// 只有这几个是同构的,可以给浏览器;from-transcript / cli / env / policy 只在服务器端
+export const BROWSER_MODULES = new Set(['identity.mjs', 'artefact.mjs', 'util.mjs']);
+
+export { generateIdentity, publicIdentity } from '../../ember/seal/identity.mjs';
+export { sealArtefact, openArtefact, verifyArtefact, publicOnly, renderView } from '../../ember/seal/artefact.mjs';
+export { chathamPlus, resealFor, sealCounts } from '../../ember/seal/policy.mjs';
+export { processTranscript } from '../../ember/seal/from-transcript.mjs';

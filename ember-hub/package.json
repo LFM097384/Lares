@@ -1,0 +1,13 @@
+{
+  "name": "ember-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ember Hub:封存纪要的本地网页(身份、导入转写、认领座位、浏览器内解密、个人 AI 问答、公开分享)",
+  "main": "./test/all.mjs",
+  "bin": { "ember-hub": "./index.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node index.mjs", "demo": "node tool/demo.mjs", "test": "node --test ./" },
+  "//main": "main 指向测试汇总,好让 `node --test ember-hub/` 直接跑全部测试;启动服务用 index.mjs",
+  "//deps": "无 npm 依赖;Playwright 经 ../ember-jitsi/deps.mjs 解析,封存库走相对路径 ../ember/seal"
+}

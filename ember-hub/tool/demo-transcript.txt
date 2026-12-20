@@ -1,0 +1,16 @@
+Maya Chen: Good morning, everyone. Three things today: the travel budget, the survey dataset, and the workshop in March.
+Tom Okafor: Before we start, I can only stay until eleven.
+Maya Chen: Noted. On the budget, we have about twelve thousand pounds left for this year.
+Tom Okafor: I think we should cut the conference travel budget by half and put the money into annotation work instead.
+Hana Sato: I disagree a little. The students need at least one conference trip each to present.
+Li Wei: Could we keep one trip per student and drop the second workshop?
+Maya Chen: That sounds fair. Let's decide that: one conference trip per student, and the second workshop is dropped.
+Tom Okafor: I will draft the revised budget table by Friday.
+Hana Sato: On the dataset, the cleaning is done. The unpublished response rate is only thirty-one percent, so please keep that inside the group for now.
+Li Wei: We could reweight by region to handle the low response rate.
+Hana Sato: I'll try the reweighting and report back next week.
+Maya Chen: For the workshop, Hana suggested inviting the city council data team.
+Li Wei: One private note: I may be on parental leave from April, so I can't own the workshop logistics.
+Maya Chen: Understood. Tom, could you take the logistics instead?
+Tom Okafor: Yes, I will take the workshop logistics.
+Maya Chen: Great. Thanks, everyone.
