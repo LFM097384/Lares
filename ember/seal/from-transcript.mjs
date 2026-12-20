@@ -25,10 +25,10 @@ const PUB = new Set(PUBLIC_FIGURES);
 const KIND_MAP = { fact: 'fact', idea: 'idea', decision: 'decision', todo: 'todo', question: 'idea', record: 'fact' };
 const TOKEN_RE = /\[(?:Speaker|Person) \d+\]|\[(?:发言者|人物)\d+\]/g;
 const FIGURE_RE = /\[a figure\]|\[某数值\]/g;
-const STOP = new Set('the and that this with for was were are has have had from into about will would could should their there they them then than what when which while also been being our your its not but can may might just very more most some such only over under after before because said says noted argued suggested proposed agreed asked participant participants meeting group discussed discussion point points'.split(' '));
+const STOP = new Set('the and that this with for was were are has have had from into about will would could should their there they them then than what when which while also been being our your its not but can may might just very more most some such only over under after before because said says noted argued suggested proposed agreed asked participant participants another meeting group discussed discussion point points'.split(' '));
 
 function terms(s) {
-  const t = String(s ?? '').normalize('NFKC').toLowerCase();
+  const t = String(s ?? '').replace(TOKEN_RE, ' ').normalize('NFKC').toLowerCase();
   const out = new Set();
   for (const w of t.match(/[a-z][a-z'-]{2,}|\d+(?:\.\d+)?%?/g) || []) if (!STOP.has(w)) out.add(w.replace(/(?:ing|ed|es|s)$/, '') || w);
   for (const r of t.match(/[\u3400-\u9fff]+/g) || []) for (let i = 0; i + 1 < r.length; i++) out.add(r.slice(i, i + 2));
@@ -46,6 +46,23 @@ export function lexicalProvenance(text, lines) {
   return [...best].filter(([, s]) => s >= Math.max(0.2, 0.6 * top)).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 }
 
+/**
+ * The model's speaker labels, cross-checked against the lines: a label is kept only if that speaker has a line that
+ * lexically supports the text (≥ half the best speaker's score). With no lexical evidence at all (a heavy paraphrase)
+ * the model is trusted; if it named nobody plausible, the lexical alignment decides. A swapped label never wins.
+ */
+export function checkedProvenance(llmLabels, text, lines) {
+  const lex = lexicalProvenance(text, lines);
+  if (!llmLabels?.length) return lex;
+  const c = terms(text);
+  const best = new Map();
+  for (const l of lines) { const s = overlap(c, l._terms || (l._terms = terms(l.text))); if (s > (best.get(l.speaker) || 0)) best.set(l.speaker, s); }
+  const top = Math.max(0, ...best.values());
+  if (top < 0.15) return llmLabels;
+  const ok = llmLabels.filter((k) => (best.get(k) || 0) >= Math.max(0.15, 0.5 * top));
+  return ok.length ? ok : lex.slice(0, 1); // the model was wrong: only the single best-supported speaker
+}
+
 const ALIGN_PROMPT = `You prepare sealed meeting minutes. You get the transcript LINES (speakers labelled S1, S2, …; person names masked as tokens like [Speaker 2] / [Person 1]) and the numbered public CLAIMS already written from them. Do three things:
 1. claims: for each claim, the speaker labels whose lines contributed its content (usually 1–2; [] if none).
 2. spans: inside a claim, the exact substrings that are ROOM-ONLY. The group is small (4–6 people), so anything that narrows down WHO is room-only even without a name. Categories:
@@ -54,7 +71,7 @@ const ALIGN_PROMPT = `You prepare sealed meeting minutes. You get the transcript
    "money-person" — money tied to a person (pay, grants held, personal spending);
    "identifying" — any other detail that would single out one member (role, seniority, a distinctive circumstance).
    Copy each span EXACTLY as it appears in the claim (a phrase or number). If the claim is mostly room-only, return {"i":N,"whole":true} instead.
-3. omitted: room-only statements from the LINES that NO claim covers (a private matter, a confidential detail), each as one neutral sentence using the masked tokens, with its speaker labels.
+3. omitted: room-only statements from the LINES that NO claim covers (a private matter, a confidential detail), each as one IMPERSONAL sentence that names nobody: refer to any person only as "a participant" (never a token like [Speaker 2], never a label like S3, never a name; do not say who said it), with the speaker labels of the lines it came from in "s".
 Never output real names. Output only JSON: {"claims":[{"i":1,"s":["S2"]}],"spans":[{"i":3,"text":"...","category":"personal"},{"i":5,"whole":true,"category":"personal"}],"omitted":[{"text":"...","s":["S4"]}]}`;
 
 async function llmAlign(llm, claims, maskedLines) {
@@ -121,6 +138,32 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   // the mask keeps a possessive after the token ("[Person 2]'s"), so the name itself is stored without it
   const realOf = (e) => String(e.display || e.names?.[0] || '').replace(/['’]s$/, '');
   const unmask = (t) => String(t).replace(TOKEN_RE, (m) => { const e = tokenOf.get(m); return e && realOf(e) ? realOf(e) : m; });
+  // Room-layer text (sealed spans, withheld claims, omitted statements). Bug fixed here: the alignment pass labels
+  // speakers S1…Sn while the in-text tokens are [Speaker N] / [Person N] from the pseudonymiser, two namespaces the model
+  // conflated (S2 written back as "[Speaker 2]" → another person's real name after unmasking). So the room layer is
+  // de-attributed structurally: every private-person token becomes "a participant" / "another participant", only public
+  // figures are restored from the token map, and any S-label or real name the model wrote anyway is neutralised too.
+  // The room still sees the matter itself; who said it lives only in the attribution seals (sealed to the speaker).
+  const isPublic = (e) => !!e && (!!e.public || PUB.has(realOf(e)));
+  const NEU = L === 'zh' ? ['一位参会者', '另一位参会者'] : ['a participant', 'another participant'];
+  const privateNames = [...new Set([...labels, ...P.entries.filter((e) => !isPublic(e)).flatMap((e) => [realOf(e), ...(e.names || [])])]
+    .map((n) => String(n || '').replace(/['’]s$/, '').trim()).filter((n) => n.length >= 2 && !PUB.has(n)))];
+  const nameParts = new Set(privateNames);
+  for (const n of privateNames) for (const w of n.split(/\s+/)) if (/^\p{Lu}[\p{L}'’-]{2,}$/u.test(w)) nameParts.add(w);
+  for (const n of privateNames) if (/^[\u4e00-\u9fff]{3}$/.test(n)) nameParts.add(n.slice(1)); // 陈美雅 → 美雅
+  const publicWords = new Set(P.entries.filter(isPublic).flatMap((e) => realOf(e).split(/\s+/)));
+  const partList = [...nameParts].filter((w) => !publicWords.has(w)).sort((a, b) => b.length - a.length);
+  const NAME_RE = partList.length ? new RegExp(`(?<![\\p{L}])(?:${partList.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?:\\s+(?:${partList.filter((w) => /^\p{Lu}/u.test(w)).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)'}))*(?![\\p{L}])`, 'gu') : null;
+  const roomText = (t) => {
+    const seen = new Map();
+    const ref = (key) => { if (!seen.has(key)) seen.set(key, seen.size ? NEU[1] : NEU[0]); return seen.get(key); };
+    // one pass in text order: masked token | S-label | a real name the model wrote anyway
+    const ANY = new RegExp(`${TOKEN_RE.source}|(?<![\\p{L}\\p{N}])S\\d{1,2}(?![\\p{L}\\p{N}])${NAME_RE ? `|${NAME_RE.source}` : ''}`, 'gu');
+    return String(t ?? '').replace(ANY, (m) => {
+      if (m[0] === '[') { const e = tokenOf.get(m); return isPublic(e) && realOf(e) ? realOf(e) : ref(m); }
+      return ref(/^S\d/.test(m) ? m : m.split(/\s+/)[0]);
+    }).replace(/(^|[.!?]\s+)(a|another) participant/g, (_, p, w) => `${p}${w[0].toUpperCase()}${w.slice(1)} participant`);
+  };
   const own = selfFigures(clean.map((l) => l.text));
   const ownText = own.map((f) => `${f.value}${f.pct ? '%' : ''}`).join(' / ');
 
@@ -131,7 +174,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   for (const it of d.items) {
     const kind = KIND_MAP[it.kind] || 'idea';
     if (it.roleRisk) { // the gate would cut it from the public release: seal the whole claim for the room
-      items.push({ topic: it.topic, kind, text: WITHHELD, gateText: it.text, sensitive: [{ placeholderText: WITHHELD, plaintext: unmask(it.text) }], names: [], why: 'role-revealing' });
+      items.push({ topic: it.topic, kind, text: WITHHELD, gateText: it.text, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(it.text) }], names: [], why: 'role-revealing' });
       continue;
     }
     const sensitive = own.length && FIGURE_RE.test(it.text) ? [{ placeholderText: L === 'zh' ? '[某数值]' : '[a figure]', plaintext: ownText }] : [];
@@ -146,7 +189,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     const tt = terms(t);
     if (tt.size < 3 || finals.some((f) => overlap(tt, f) >= 0.5 || overlap(f, tt) >= 0.5)) continue;
     const topic = P.finalize(String(sec.topic || (L === 'zh' ? '讨论' : 'Discussion')));
-    items.push({ topic, kind: KIND_MAP[c?.kind] || 'idea', text: WITHHELD, gateText: P.finalize(t), sensitive: [{ placeholderText: WITHHELD, plaintext: unmask(t) }], names: [], why: 'deleted-by-gate' });
+    items.push({ topic, kind: KIND_MAP[c?.kind] || 'idea', text: WITHHELD, gateText: P.finalize(t), sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(t) }], names: [], why: 'deleted-by-gate' });
   }
 
   // provenance
@@ -160,9 +203,9 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   const ROOM = L === 'zh' ? '会内事项' : 'Room-only';
   const figs = confidentialFigures(clean);
   const solid = (s) => String(s).replace(/\[room-only \d+\]/g, '').replace(/[\s\p{P}\p{S}]/gu, '').length;
-  const sealWhole = (it, original) => { it.text = WITHHELD; it.sensitive = [{ placeholderText: WITHHELD, plaintext: unmask(original) }]; it.names = []; it.topic = ROOM; };
+  const sealWhole = (it, original) => { it.text = WITHHELD; it.sensitive = [{ placeholderText: WITHHELD, plaintext: roomText(original) }]; it.names = []; it.topic = ROOM; };
   items.forEach((it, i) => {
-    it.provenance = al.prov.get(i) || lexicalProvenance(claimsForAlign[i], clean);
+    it.provenance = checkedProvenance(al.prov.get(i), claimsForAlign[i], clean);
     if (it.text === WITHHELD) { if (hasPersonalCue(it.topic) || hasPersonalCue(it.sensitive[0]?.plaintext)) it.topic = ROOM; return; }
     const original = it.text;
     if (al.whole.has(i)) { sealWhole(it, original); return; }
@@ -171,7 +214,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
       if (!sp.trim() || !it.text.includes(sp)) continue; // overlapped by a longer span already sealed
       const ph = `[room-only ${it.sensitive.length + 1}]`;
       it.text = it.text.split(sp).join(ph);
-      it.sensitive.push({ placeholderText: ph, plaintext: unmask(sp) });
+      it.sensitive.push({ placeholderText: ph, plaintext: roomText(sp) });
     }
     if (it.text !== original && solid(it.text) < 0.5 * solid(original)) { sealWhole(it, original); return; }
     if (hasPersonalCue(it.topic) || figureSpans(it.topic, figs).length) it.topic = ROOM;
@@ -181,7 +224,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   for (const o of al.omitted) {
     const masked = P.finalize(o.text);
     items.push({ topic: L === 'zh' ? '会内事项' : 'Room-only', // never the model's topic: it would describe the sealed matter
-       kind: 'fact', text: WITHHELD, gateText: masked, sensitive: [{ placeholderText: WITHHELD, plaintext: unmask(o.text) }], names: [], provenance: o.provenance, why: 'room-only' });
+       kind: 'fact', text: WITHHELD, gateText: masked, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(o.text) }], names: [], provenance: checkedProvenance(o.provenance, roomText(o.text), clean), why: 'room-only' });
   }
   for (const l of clean) delete l._terms;
   const outItems = items.map(({ gateText, why, ...rest }) => rest); // eslint-disable-line no-unused-vars

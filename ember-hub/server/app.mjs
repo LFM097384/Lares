@@ -7,7 +7,7 @@ import { randomBytes, webcrypto } from 'node:crypto';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.mjs';
-import { parseTranscript } from './transcript.mjs';
+import { parseTranscriptFile as parseTranscript } from '../../ember/seal/transcript.mjs';
 import { citedRefs } from './llm.mjs';
 import * as seal from './seal-adapter.mjs';
 

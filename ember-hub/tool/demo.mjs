@@ -9,7 +9,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHub } from '../server/app.mjs';
 import { loadDeepSeekEnv, makeLLM } from '../server/llm.mjs';
-import { parseTranscript } from '../server/transcript.mjs';
+import { parseTranscriptFile as parseTranscript } from '../../ember/seal/transcript.mjs';
 import { generateIdentity, publicIdentity } from '../server/seal-adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startHub, client, register, signLogin, waitReady, demoTranscript, seal } from './helpers.mjs';
 import { verifyLogin } from '../server/app.mjs';
-import { parseTranscript } from '../server/transcript.mjs';
+import { parseTranscriptFile as parseTranscript } from '../../ember/seal/transcript.mjs';
 import { mockAsk, citedRefs, loadDeepSeekEnv } from '../server/llm.mjs';
 import os from 'node:os';
 import path from 'node:path';

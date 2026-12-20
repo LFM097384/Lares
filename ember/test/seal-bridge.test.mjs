@@ -60,7 +60,7 @@ test('bridge: mock LLM through the real Ember gate → items with provenance, na
   const om = r.items.at(-1);
   assert.equal(om.text, WITHHELD);
   assert.equal(om.topic, 'Room-only'); // never the model's descriptive topic
-  assert.match(om.sensitive[0].plaintext, new RegExp(`^(?:${SPEAKERS.join('|')}) will be away next week for a parent's surgery\\.$`)); // token → real name for the room
+  assert.equal(om.sensitive[0].plaintext, "A participant will be away next week for a parent's surgery."); // de-attributed: the token never becomes a name
   assert.deepEqual(om.provenance, ['Kofi Okafor']);
   for (const it of r.items) {
     assert.ok(['fact', 'idea', 'decision', 'todo'].includes(it.kind));

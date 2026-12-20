@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTranscript, detectFormat, splitNamePrefix, toSeconds } from '../server/transcript.mjs';
+import { parseTranscriptFile as parseTranscript, detectFormat, splitNamePrefix, toSeconds } from '../../ember/seal/transcript.mjs';
 
 const TEAMS_VTT = `WEBVTT
 

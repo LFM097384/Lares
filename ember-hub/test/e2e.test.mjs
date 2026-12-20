@@ -8,7 +8,7 @@ import path from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { startHub, REPO, seal } from './helpers.mjs';
 import { loadDeepSeekEnv, makeLLM } from '../server/llm.mjs';
-import { parseTranscript } from '../server/transcript.mjs';
+import { parseTranscriptFile as parseTranscript } from '../../ember/seal/transcript.mjs';
 
 let launchChromium = null;
 try { ({ launchChromium } = await import('../../ember-jitsi/deps.mjs')); } catch { /* */ }

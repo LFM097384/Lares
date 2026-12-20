@@ -12,6 +12,7 @@ import { processTranscript } from '../seal/from-transcript.mjs';
 import { generateIdentity, publicIdentity } from '../seal/identity.mjs';
 import { chathamPlus, sealCounts } from '../seal/policy.mjs';
 import { sealArtefact, openArtefact, renderView } from '../seal/artefact.mjs';
+import { attributedMentions } from '../seal/deattrib.mjs';
 
 const on = process.env.EMBER_SEAL_SMOKE === '1' && !!readDeepSeekEnv();
 const SPEAKERS = ['Maya Chen', 'Tomas Rivera', 'Priya Natarajan', 'Kofi Okafor', 'Hana Sato'];
@@ -36,6 +37,15 @@ test('DeepSeek smoke: demo transcript → sealed minutes', { skip: !on && 'set E
   console.log('Tomas attributions', tomas.attributions.length, '| organiser counts', (await openArtefact(art, ids['Maya Chen'])).counts.length);
   mkdirSync(fileURLToPath(new URL('../../.tmp-win/', import.meta.url)), { recursive: true });
   writeFileSync(fileURLToPath(new URL('../../.tmp-win/seal-smoke.json', import.meta.url)), JSON.stringify({ outsider: text, counts, artefact: art }, null, 2));
+  // bug 1/2 on the real model: the surgery names nobody (or only Kofi, the person it concerns); the room layer attributes nothing
+  const room = await openArtefact(art, ids['Hana Sato']);
+  for (const s of seals.filter((x) => x.kind === 'sensitive' && /surger|parent|dad|absent|away|leave/i.test(x.plaintext))) {
+    const named = SPEAKERS.flatMap((n) => [n, ...n.split(' ')]).filter((p) => new RegExp(`\\b${p}\\b`).test(s.plaintext));
+    assert.ok(named.every((p) => /Kofi|Okafor/.test(p)), `sealed span names ${named}: ${s.plaintext}`);
+  }
+  for (const b of room.blocks) assert.deepEqual(attributedMentions(b.text, SPEAKERS), [], `room view attributes: ${b.text}`);
+  for (const it of r.items) if (/surger/i.test([it.text, ...it.sensitive.map((x) => x.plaintext)].join(' ')) && it.provenance.length) assert.ok(it.provenance.includes('Kofi Okafor'), `surgery attributed to ${it.provenance}`);
+  console.log('room view\n' + renderView(room).split('\n').slice(0, 30).join('\n'));
   const blob = JSON.stringify(art);
   for (const n of SPEAKERS) assert.ok(!blob.includes(n), `artefact leaks ${n}`);
   assert.ok(publicBlocks.length > 3);

@@ -63,7 +63,7 @@ node ember-hub/index.mjs          # 打开 http://localhost:4180
 - 演示身份（`.data/ember-hub/demo/identities.json`）连私钥一起存在磁盘上，只用于本机演示；`EMBER_HUB_DEMO=1` 时服务器会把它们发给浏览器。
 - 只监听 127.0.0.1，没有 HTTPS、没有限流。跨站写请求按 Origin 拒绝，这是最低限度的 CSRF 防护。
 - 处理任务在服务器进程内存里跑；处理中途重启，这场会会停在「处理中」，需要重新导入。
-- 解析器 `ember-hub/server/transcript.mjs` 是 `ember/seal/transcript.mjs` 的超集（多了 WebVTT / SRT 和时间戳）；纯文本格式两者的结果一致。
+- 解析器只有一份：`ember/seal/transcript.mjs`（WebVTT / SRT / 纯文本 / 时间戳），hub 和 seal CLI 共用。
 
 ## 目录
 
@@ -71,7 +71,7 @@ node ember-hub/index.mjs          # 打开 http://localhost:4180
 ember-hub/
   index.mjs              启动入口
   server/app.mjs         HTTP：JSON API + 静态文件 + SSE 进度
-  server/transcript.mjs  转写解析（WebVTT / SRT / 纯文本）
+  (ember/seal/transcript.mjs  转写解析，hub 直接引用)
   server/llm.mjs         DeepSeek（凭据文件、流式问答）与 mock
   server/store.mjs       .data/ember-hub/ 下的 JSON 文件
   server/seal-adapter.mjs  ember/seal 的唯一入口
