@@ -1,7 +1,7 @@
 // 测试工具:临时数据目录里起一个 hub(mock LLM),以及一个带 cookie 的 API 客户端(用 Node WebCrypto 签名登录)。
 import os from 'node:os';
 import path from 'node:path';
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHub } from '../server/app.mjs';
 import { makeLLM } from '../server/llm.mjs';
@@ -10,9 +10,9 @@ import * as seal from '../server/seal-adapter.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.join(HERE, '..', '..');
 
-export async function startHub({ demo = false, llm } = {}) {
+export async function startHub({ demo = false, llm, slowMs = 0 } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), 'ember-hub-test-'));
-  const hub = await createHub({ dataDir, llm: llm || makeLLM({ mode: 'mock' }), demo });
+  const hub = await createHub({ dataDir, llm: llm || makeLLM({ mode: 'mock' }), demo, slowMs });
   const port = await hub.listen(0);
   return { hub, dataDir, base: `http://127.0.0.1:${port}`, close: async () => { await hub.close(); rmSync(dataDir, { recursive: true, force: true }); } };
 }
@@ -55,7 +55,6 @@ export async function waitReady(c, id, ms = 120_000) {
 }
 
 export function demoTranscript() {
-  const real = path.join(REPO, 'ember', 'seal', 'demo', 'kl-weekly.txt');
-  return readFileSync(existsSync(real) ? real : path.join(HERE, '..', 'tool', 'demo-transcript.txt'), 'utf8');
+  return readFileSync(path.join(REPO, 'ember', 'seal', 'demo', 'kl-weekly.txt'), 'utf8');
 }
 export { seal };

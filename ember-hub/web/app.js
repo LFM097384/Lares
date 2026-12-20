@@ -214,24 +214,32 @@ async function screenLibrary() {
     h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', { class: 'd' }, fmtDate(m.date)), statusBadge(m.status)),
     h('div', { class: 't' }, m.title),
     h('div', { class: 'foot' }, roleBadge(m), m.organiser ? h('span', { class: 'faint small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null));
-  view.replaceChildren(
+  view.replaceChildren(h('div', {},
     h('div', { class: 'section-h', style: 'margin-top:0' }, h('h1', {}, t('lib.title')), h('a', { class: 'btn primary', href: '/new', 'data-link': '' }, '+ ', t('lib.new'))),
     meetings.length ? h('div', { class: 'cards', id: 'meetings' }, meetings.map(card)) : h('div', { class: 'empty' }, h('p', {}, t('lib.empty')), h('a', { class: 'btn primary', href: '/new', 'data-link': '' }, t('lib.new'))),
     publicShares.length ? [h('div', { class: 'section-h' }, h('h2', { style: 'margin:0' }, t('lib.public')), h('span', { class: 'small muted' }, t('lib.publicNote'))),
       h('div', { class: 'cards', id: 'shares' }, publicShares.map((s) => h('a', { class: 'mcard', href: `/p/${s.token}`, 'data-link': '' },
-        h('span', { class: 'd' }, fmtDate(s.date)), h('div', { class: 't' }, s.title), h('div', { class: 'foot' }, h('span', { class: 'badge' }, t('role.outsider'))))))] : null);
+        h('span', { class: 'd' }, fmtDate(s.date)), h('div', { class: 't' }, s.title), h('div', { class: 'foot' }, h('span', { class: 'badge' }, t('role.outsider'))))))] : null));
 }
 
 // ---------- 3. 新会议 ----------
-function progressList(steps) {
-  return h('ul', { class: 'progress', id: 'progress' }, steps.map((s) => h('li', { class: s.state, 'data-step': s.name }, h('span', { class: 'ic' }, s.state === 'done' ? '✓' : s.state === 'error' ? '!' : ''), t(`step.${s.name}`))));
+const stepStart = new Map(); // `${meetingId}:${step}` → 开始时间(给进度条计时)
+function progressList(steps, id = '') {
+  return h('ul', { class: 'progress', id: 'progress' }, steps.map((s) => {
+    const k = `${id}:${s.name}`;
+    if (s.state === 'active' && !stepStart.has(k)) stepStart.set(k, Date.now());
+    return h('li', { class: s.state, 'data-step': s.name }, h('span', { class: 'ic' }, s.state === 'done' ? '✓' : s.state === 'error' ? '!' : ''),
+      h('div', { style: 'flex:1' }, t(`step.${s.name}`), s.state === 'active' ? h('div', { class: 'small muted', style: 'font-weight:400' }, t(`step.hint.${s.name}`)) : null),
+      s.state === 'active' ? h('span', { class: 'small faint elapsed', 'data-since': stepStart.get(k) }, '0s') : null);
+  }));
 }
 function watchProgress(id, box, onReady) {
   const es = new EventSource(`/api/meetings/${id}/events`);
+  const tick = setInterval(() => { if (!box.isConnected) { clearInterval(tick); es.close(); return; } for (const el of box.querySelectorAll('.elapsed')) el.textContent = `${Math.round((Date.now() - Number(el.dataset.since)) / 1000)}s`; }, 500);
   es.onmessage = (ev) => {
     const p = JSON.parse(ev.data);
-    box.replaceChildren(progressList(p.steps), p.status === 'error' ? h('div', { class: 'banner warn', style: 'margin-top:12px' }, t('step.failed', { e: p.error })) : null);
-    if (p.status !== 'processing') { es.close(); if (p.status === 'ready') onReady(); }
+    box.replaceChildren(progressList(p.steps, id), p.status === 'error' ? h('div', { class: 'banner warn', style: 'margin-top:12px' }, t('step.failed', { e: p.error })) : h('p', { class: 'small faint', style: 'margin:12px 0 0' }, t('step.note')));
+    if (p.status !== 'processing') { es.close(); clearInterval(tick); if (p.status === 'ready') onReady(); }
   };
   return es;
 }
@@ -239,8 +247,7 @@ function screenNew() {
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const title = h('input', { class: 'input', id: 'title', placeholder: t('new.mtitlePh') });
   const date = h('input', { class: 'input', id: 'date', type: 'date', value: today });
-  const lang = h('select', { class: 'input', id: 'lang' }, h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English'));
-  lang.value = getLang();
+  const lang = h('select', { class: 'input', id: 'lang' }, h('option', { value: 'auto' }, t('new.langAuto')), h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English'));
   const ta = h('textarea', { class: 'input', id: 'transcript', placeholder: t('new.paste'), spellcheck: 'false' });
   const fileIn = h('input', { type: 'file', accept: '.vtt,.srt,.txt,text/*', class: 'hidden', id: 'file' });
   const drop = h('div', { class: 'drop', id: 'drop' }, '⇪ ', t('new.drop'), ' ', h('span', { class: 'link', onclick: () => fileIn.click() }, t('new.pick')), h('div', { class: 'small faint', id: 'fname' }));
@@ -339,7 +346,7 @@ async function screenMeeting(id) {
   if (m.status !== 'ready') {
     const box = h('div', { class: 'card narrow' });
     view.replaceChildren(head, h('div', { class: 'narrow' }, h('h2', {}, t('step.title'))), box);
-    box.append(progressList(m.steps));
+    box.append(progressList(m.steps, id));
     if (m.status === 'processing') watchProgress(id, box, () => screenMeeting(id));
     else box.append(h('div', { class: 'banner warn', style: 'margin-top:12px' }, t('m.error', { e: m.error })));
     return;
@@ -522,7 +529,8 @@ async function screenAsk() {
           if (ev.done) {
             bodyEl.classList.remove('caret');
             const cited = ev.cited.map((c) => refs.find((r) => r.ref === c.ref)).filter(Boolean);
-            srcEl.replaceChildren(h('span', { class: 'small muted' }, t('ask.sources')), cited.length ? cited.map((r) => h('a', { class: 'src', href: r.href, 'data-link': '', 'data-source': r.meetingId }, h('b', {}, r.ref), r.title, h('span', { class: 'faint' }, r.date))) : h('span', { class: 'small faint' }, t('ask.noSources')));
+            const chips = cited.map((r) => h('a', { class: 'src', href: r.href, 'data-link': '', 'data-source': r.meetingId }, h('b', {}, r.ref), r.title, h('span', { class: 'faint' }, r.date)));
+            srcEl.replaceChildren(h('span', { class: 'small muted' }, t('ask.sources')), ...(chips.length ? chips : [h('span', { class: 'small faint' }, t('ask.noSources'))]));
           }
         }
       }

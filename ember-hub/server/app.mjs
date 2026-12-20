@@ -29,7 +29,8 @@ const validPub = (p) => p && typeof p.id === 'string' && /^[\w-]{4,128}$/.test(p
   && p.encPub?.kty === 'OKP' && p.sigPub?.kty === 'OKP' && !p.encPub.d && !p.sigPub.d;
 const pubOf = (u) => u && { id: u.id, name: u.name, encPub: u.encPub, sigPub: u.sigPub };
 
-export async function createHub({ dataDir, llm, demo = false, log = () => {} } = {}) {
+// slowMs:每步之间人为停顿(只给测试截进度图用)
+export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0 } = {}) {
   const store = new Store(dataDir);
   // Ember 自己的签名身份(封存纪要由它签名)
   let ember = store.read('ember-identity.json', null);
@@ -77,13 +78,16 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {} } =
 
   async function processMeeting(m, lines, organiserLabel) {
     const step = (name, state) => { const s = m.steps.find((x) => x.name === name); if (s) s.state = state; store.saveMeeting(m); emit(m); };
+    const pause = () => slowMs && new Promise((r) => setTimeout(r, slowMs));
     try {
       step('parse', 'done');
       step('dename', 'active');
+      await pause();
       const onProgress = (p) => { if (p === 'minutes') { step('dename', 'done'); step('minutes', 'active'); } };
-      const out = await seal.processTranscript({ lines, title: m.title, date: m.date, lang: m.lang, llm: llm.gate, organiserKey: organiserLabel || null, onProgress });
-      step('dename', 'done'); step('minutes', 'done'); step('seal', 'active');
-      const source = { ...out.source, meta: { ...(out.source.meta || {}), meetingId: m.id, title: m.title, date: m.date, lang: m.lang } };
+      const out = await seal.processTranscript({ lines, title: m.title, date: m.date, lang: m.lang === 'auto' ? null : m.lang, llm: llm.gate, organiserKey: organiserLabel || null, onProgress });
+      step('dename', 'done'); step('minutes', 'active'); await pause();
+      step('minutes', 'done'); step('seal', 'active'); await pause();
+      const source = { ...out.source, meta: { ...(out.source.meta || {}), meetingId: m.id, title: m.title, date: m.date } };
       store.saveSource(m.id, source);
       await reseal(m);
       m.status = 'ready';
@@ -249,7 +253,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {} } =
       if (!parsed.lines.length) return fail(res, 400, 'empty_transcript');
       const title = String(b.title || '').trim().slice(0, 120) || 'Untitled meeting';
       const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : new Date().toISOString().slice(0, 10);
-      const lang = ['zh', 'en'].includes(b.lang) ? b.lang : 'en';
+      const lang = ['zh', 'en'].includes(b.lang) ? b.lang : 'auto';
       const me = parsed.speakers.includes(b.myLabel) ? b.myLabel : null;
       const m = {
         id: tok(9), title, date, lang, ownerId: user.id, status: 'processing', createdAt: new Date().toISOString(), seatToken: tok(), shareToken: null,
