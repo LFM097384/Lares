@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { startHub, client, register, signLogin, waitReady, demoTranscript, seal } from './helpers.mjs';
 import { verifyLogin } from '../server/app.mjs';
 import { parseTranscriptFile as parseTranscript } from '../../ember/seal/transcript.mjs';
-import { mockAsk, citedRefs, loadDeepSeekEnv } from '../server/llm.mjs';
+import { mockAsk, citedRefs, loadDeepSeekEnv, formatContext, ASK_SYSTEM } from '../server/llm.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeFileSync, readFileSync, readdirSync } from 'node:fs';
@@ -217,6 +217,15 @@ test('mock ask: speaker vs outsider answers differ', async () => {
   assert.match(b, /do not record who/i);
   assert.match(c, /do not contain/i);
   assert.deepEqual(citedRefs(a, speakerCtx), ['M1']);
+});
+
+test('ask context: each meeting says whether the user has attributed lines; prompt forbids unmarked "you said"', () => {
+  const s = formatContext([{ ref: 'M1', text: '- (idea) A. {YOUR OWN ATTRIBUTION: You said this}' }, { ref: 'M2', text: '- (idea) B.' }]);
+  const [m1, m2] = s.split('=== [M2]');
+  assert.match(m1, /OWN lines in this meeting, complete list \(1\)[^\n]*\n- \(idea\) A\.\n/);
+  assert.match(m2, /NO attributed lines/);
+  assert.match(ASK_SYSTEM, /ONLY for lines that carry the marker/);
+  assert.match(ASK_SYSTEM, /never say whose/);
 });
 
 test('deepseek env loader reads the file and never needs the key printed', () => {

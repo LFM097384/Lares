@@ -2,6 +2,8 @@
 
 同一份会议纪要发给所有人；每个人只解开自己有权看的那部分。
 
+> **最快体验（30 秒）**：在仓库根目录运行 `node ember-hub/index.mjs`，浏览器会打开 http://localhost:4180 。填一个显示名、点「生成我的钥匙」，再点「试试演示会议」：导入一场虚构的周会，你当组织者，处理完就能看到封存纪要。不需要装依赖；没有 DeepSeek key 也能跑（走 mock），有 key 的放法见下面「启动」。想看五个角色各看到什么：`node ember-hub/tool/demo.mjs --start`。
+
 炉灵（Ember）按查塔姆规则整理会议：**说了什么可以带出会议室，谁说的不可以。** Ember Hub 把炉灵的输出做成一个本地网页：去名后的公开层人人可读，其余内容按身份加密，封在同一个签了名的 JSON 文件里。
 
 | 读者 | 能看到 |
@@ -15,15 +17,27 @@
 
 ## 启动
 
+以下命令都在仓库根目录（`git clone` 出来的那个目录）的 PowerShell 里运行。只需要 Node 22+（推荐 24），不用 `npm install`。
+
+**1. （可选）放 DeepSeek key。** 新建 `.data/ember-hub/deepseek.env`（`.data/` 不进 git）：
+
 ```powershell
-node ember-hub/index.mjs          # 打开 http://localhost:4180
+New-Item -ItemType Directory -Force .data/ember-hub | Out-Null
+Set-Content .data/ember-hub/deepseek.env 'LARES_AI_LLM_KEY=sk-你的key'
 ```
 
-- 不需要装任何依赖（Node 22+，推荐 24）。
-- DeepSeek 凭据放在 `.data/ember-hub/deepseek.env`（不进 git）：`LARES_AI_LLM_KEY=…`，可选 `LARES_AI_LLM_BASE_URL`、`LARES_AI_LLM_MODEL`。没有这个文件，或者设了 `EMBER_HUB_LLM=mock`，就走确定性的 mock（去名质量差，只用于测试）。
-- 其它环境变量：`EMBER_HUB_PORT`（缺省 4180）、`EMBER_HUB_DATA`（缺省 `.data/ember-hub`）、`EMBER_HUB_DEMO=1`（允许「以演示用户登录」）、`EMBER_HUB_NO_OPEN=1`（不自动开浏览器）。
+可选再加 `LARES_AI_LLM_BASE_URL=`（缺省 `https://api.deepseek.com`）、`LARES_AI_LLM_MODEL=`。没有这个文件，或者设了 `$env:EMBER_HUB_LLM='mock'`，就走确定性的 mock：能跑通全部流程，但去名质量差，问答也只是关键词匹配。
 
-演示：`node ember-hub/tool/demo.mjs`（`--zh` 用中文周会），然后 `$env:EMBER_HUB_DEMO='1'; node ember-hub/index.mjs`，按脚本打印的链接登录。详见 [DEMO.md](DEMO.md)。
+**2. 启动。** 二选一：
+
+```powershell
+node ember-hub/index.mjs                      # 空白的 hub，打开 http://localhost:4180
+node ember-hub/tool/demo.mjs --start          # 先灌演示会议（5 个演示身份、认领好座位），再以演示模式启动
+```
+
+`demo.mjs --start` 处理一场会（真 DeepSeek 约 20 秒），打印每个演示身份的一键登录链接（`/demo/ana`、`/demo/tomas`……），然后在同一个窗口里起服务；Ctrl+C 停止。加 `--zh` 用中文周会。每运行一次就多一场演示会议。不带 `--start` 只灌数据，之后用 `$env:EMBER_HUB_DEMO='1'; node ember-hub/index.mjs` 启动。详见 [DEMO.md](DEMO.md)。
+
+其它环境变量：`EMBER_HUB_PORT`（缺省 4180）、`EMBER_HUB_DATA`（缺省 `.data/ember-hub`，key 文件也从这里读）、`EMBER_HUB_DEMO=1`（允许「以演示用户登录」）、`EMBER_HUB_NO_OPEN=1`（不自动开浏览器）。
 
 测试：`node --test ember-hub/`（解析器、API 与登录、认领与重封、公开分享、Playwright 端到端）。真 DeepSeek 的端到端：`$env:EMBER_HUB_E2E_REAL='1'; node --test ember-hub/test/e2e.test.mjs`。截图写到 `.data/ember-hub/shots/`。
 
@@ -34,7 +48,8 @@ node ember-hub/index.mjs          # 打开 http://localhost:4180
 3. **交给炉灵。** 服务器在后台跑真实的炉灵管道（DeepSeek 去名、写纪要），再按身份封存；页面实时显示四步进度：解析、去名、撰写、封存。真 DeepSeek 处理演示周会约 20 秒。
 4. **发认领链接。** 每个发言人标签一条 `/claim/<token>` 链接，或者一条统一的「认领座位」链接（`/seat/<token>`，每人自己选，也可以选「我在场，但没有发言」）。有人认领，服务器就用 `resealFor` 重新封存；没人认领的座位，什么都不会封给他。
 5. **打开纪要。** 浏览器下载封存文件，用自己的私钥在本地解开。「查看身份」可以切到「组外的人看到的」：这是真正的公开版文件（封条全部去掉）用空钥匙打开的结果，不是前端假装隐藏。
-6. **导出与分享。** 下载封存文件（`.ember.json`，可以随便转发，别人读到什么取决于他的钥匙）；组织者可以生成公开链接 `/p/<token>`，无需登录，只含公开层。
+   图例旁的「你解开了 N 个封条 ⓘ」：点 ⓘ 看明细，只按你自己能知道的类型拆（会内片段、名字、你的归属、人数统计）；其余封条的类型对你是加密的，只说明它们属于别人（各自发言人的归属、或只给组织者的统计），看不到是正常的。
+6. **导出与分享。** 下载封存文件（`.ember.json`，可以随便转发，别人读到什么取决于他的钥匙）；或者「下载我能看到的文本（.md）」：人读的版本，议题名和标签按界面语言（系统议题「会内事项 / Room-only」也一样，文件里存的值不变）；组织者可以生成公开链接 `/p/<token>`，无需登录，只含公开层。
 7. **会内层也不写是谁说的。** 参会者看到的敏感片段（私事、未发表的数字）一律用「一位参会者」指代，不出现人名；「谁说的」只存在于封给发言人本人的归属封条里（「你说的」）。每个视图顶部有一行说明你是谁、能看到什么，以及可折叠的「这份纪要怎么读」。
 8. **第一次用。** 书架为空时点「试试演示会议」：导入虚构的实验室周会，你当组织者（主持人那一席），有 DeepSeek key 就走真处理。
 9. **问答。** 「问答」把你能解开的所有纪要作为上下文交给 DeepSeek，答案流式返回，并标出引用了哪几场会。**你的 AI 只看得到你能解开的内容。** 同一个问题「我在预算上说了什么？」，发言人得到自己的原话，组外的人只得到不带归属的内容。

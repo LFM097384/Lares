@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Ember Hub · 演示数据:一场虚构的研究组周会(ember/seal/demo/kl-weekly.txt),5 个演示身份,认领好座位。
-//   node ember-hub/tool/demo.mjs [--zh]      然后  EMBER_HUB_DEMO=1 node ember-hub/index.mjs
+//   node ember-hub/tool/demo.mjs [--zh] [--start]      然后  EMBER_HUB_DEMO=1 node ember-hub/index.mjs
+//   --start:灌完数据直接以演示模式启动 hub(一条命令)
 // 身份:组织者 Ana Ruiz(没发言)、发言人 Tomas Rivera / Hana Sato、在场未发言的 Sam Lee、组外的 Jordan Blake。
 // 每次运行新建一场会;身份文件 .data/ember-hub/demo/identities.json 复用(含私钥,仅供本地演示,不进 git)。
 // LLM:有 .data/ember-hub/deepseek.env 就用 DeepSeek;EMBER_HUB_LLM=mock 强制走确定性 mock。
 import path from 'node:path';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { createHub } from '../server/app.mjs';
 import { loadDeepSeekEnv, makeLLM } from '../server/llm.mjs';
 import { parseTranscriptFile as parseTranscript } from '../../ember/seal/transcript.mjs';
@@ -17,6 +19,7 @@ const REPO = path.join(HERE, '..', '..');
 const DATA = process.env.EMBER_HUB_DATA || path.join(REPO, '.data', 'ember-hub');
 const PORT = Number(process.env.EMBER_HUB_PORT || 4180);
 const zh = process.argv.includes('--zh');
+const start = process.argv.includes('--start');
 const FILE = path.join(REPO, 'ember', 'seal', 'demo', zh ? 'kl-weekly.zh.txt' : 'kl-weekly.txt');
 
 const transcript = readFileSync(FILE, 'utf8');
@@ -87,8 +90,13 @@ try {
   await C.jordan(`/api/public/${share.token}`);
   const url = `http://localhost:${PORT}`;
   console.log(`\n[demo] meeting ${m.id} sealed; ${tomas} and ${hana} claimed, Sam attended silently, public link created.\n`);
-  console.log(`Start the hub with demo logins enabled:\n  $env:EMBER_HUB_DEMO='1'; node ember-hub/index.mjs\n\nThen open one link per browser profile (or sign out between them):`);
+  if (start) console.log('Starting the hub with demo logins enabled. Open one link per browser profile (or sign out between them):');
+  else console.log(`Start the hub with demo logins enabled:\n  $env:EMBER_HUB_DEMO='1'; node ember-hub/index.mjs\n\nThen open one link per browser profile (or sign out between them):`);
   for (const p of PEOPLE) console.log(`  ${p.role.padEnd(12)} ${p.name.padEnd(14)} ${url}/demo/${p.slug}`);
   console.log(`  public share (no login)     ${url}/p/${share.token}`);
   console.log(`  unclaimed seats             ${labels.filter((l) => l !== tomas && l !== hana).join(', ')} — try ${url}/seat/${seat}`);
 } finally { await hub.close(); }
+if (start) { // 同一条命令里接着起服务(演示登录打开);Ctrl+C 一起退出
+  const child = spawn(process.execPath, [path.join(HERE, '..', 'index.mjs')], { stdio: 'inherit', env: { ...process.env, EMBER_HUB_DEMO: '1', EMBER_HUB_DATA: DATA } });
+  child.on('exit', (code) => process.exit(code ?? 0));
+}

@@ -115,13 +115,14 @@ function renderTop() {
   const nav = S.user ? h('nav', { class: 'nav' },
     [['/library', 'nav.library'], ['/new', 'nav.new'], ['/ask', 'nav.ask']].map(([p, k]) => h('a', { href: p, 'data-link': '', class: path.startsWith(p) || (p === '/library' && (path === '/' || path.startsWith('/m/'))) ? 'on' : '' }, t(k)))) : null;
   const idChip = S.user ? h('button', { class: 'chip-id', title: t('id.fingerprint'), onclick: () => idMenu() }, avatar(S.user.name), h('span', {}, S.user.name), h('span', { class: 'fp' }, S.fp.slice(0, 9))) : null;
-  top.replaceChildren(
+  // replaceChildren(null) would insert the literal text "null": drop the absent pieces first
+  top.replaceChildren(...[
     h('a', { class: 'brand', href: '/', 'data-link': '' }, h('span', { class: 'brand-mark' }, '◆'), t('app.name'), h('small', {}, t('app.tagline'))),
     nav, h('div', { class: 'spacer' }),
     h('div', { class: 'tools' },
       h('button', { class: 'btn ghost sm', id: 'lang', onclick: () => { setLang(getLang() === 'zh' ? 'en' : 'zh'); route(); } }, t('nav.lang')),
       h('button', { class: 'icon-btn', title: t('nav.theme'), 'aria-label': t('nav.theme'), onclick: () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('eh.theme', d.dataset.theme); } }, '◐'),
-      idChip));
+      idChip)].filter(Boolean));
   document.getElementById('foot').textContent = t('footer');
 }
 function idMenu() {
@@ -321,6 +322,30 @@ function splitSealed(text) {
   return out;
 }
 const KIND_ORDER = ['decision', 'todo', 'idea', 'fact'];
+// 系统议题名:库按会议语言存 'Room-only' / '会内事项'(存储值不变),界面按当前语言显示
+const ROOM_TOPICS = new Set(['Room-only', '会内事项']);
+const topicLabel = (topic) => (ROOM_TOPICS.has(topic) ? t('topic.roomOnly') : topic);
+const kindLabel = (kind) => (t(`m.kind.${kind}`) === `m.kind.${kind}` ? kind : t(`m.kind.${kind}`));
+// 封条明细:只用观看者自己能知道的信息(自己解开的封条类型;正文里 🔒 的位置本来就公开;其余只给总数)
+function sealBreakdown(v) {
+  let name = 0, sensitive = 0, inline = 0;
+  for (const b of v.blocks) for (const p of partsOf(b)) if (p.sealId) { if (p.text == null) inline++; else if (p.sealKind === 'name') name++; else sensitive++; }
+  const attribution = (v.attributions || []).length, count = (v.counts || []).length;
+  const other = Math.max(0, v.opened.length - name - sensitive - attribution - count);
+  return { opened: v.opened.length, kinds: { sensitive, name, attribution, count, other }, inline, rest: Math.max(0, (v.sealed ?? 0) - inline) };
+}
+function sealStats(v) {
+  const s = sealBreakdown(v);
+  const list = Object.entries(s.kinds).filter(([, n]) => n > 0).map(([k, n]) => t(`m.k.${k}`, { n })).join(getLang() === 'zh' ? '、' : ', ');
+  const pop = h('div', { class: 'stat-pop hidden', id: 'seal-detail', role: 'note' },
+    h('p', {}, s.opened ? t('m.statsOpened', { o: s.opened, list }) : t('m.statsOpenedNone')),
+    s.inline ? h('p', {}, t('m.statsInline', { n: s.inline })) : null,
+    s.rest ? h('p', {}, t('m.statsRest', { n: s.rest })) : null,
+    s.inline || s.rest ? h('p', { class: 'muted' }, t('m.statsWhy')) : null);
+  const btn = h('button', { class: 'info-btn', id: 'seal-info', type: 'button', title: t('m.statsInfo'), 'aria-label': t('m.statsInfo'), 'aria-expanded': 'false',
+    onclick: () => { const open = pop.classList.toggle('hidden') === false; btn.setAttribute('aria-expanded', String(open)); } }, 'i');
+  return h('span', { class: 'stat', id: 'seal-stats' }, t('m.stats', { o: s.opened }), ' ', btn, pop);
+}
 function groupByTopic(v) {
   const topics = [];
   for (const b of v.blocks) { let g = topics.find((x) => x.topic === b.topic); if (!g) topics.push(g = { topic: b.topic, blocks: [] }); g.blocks.push(b); }
@@ -330,11 +355,11 @@ function renderMinutes(v, pubView, { outsider = false } = {}) {
   const mineIds = new Map((v.attributions || []).map((a) => [a.blockId, a.note]));
   const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers]));
   return h('div', { id: 'minutes', 'data-view': outsider ? 'outsider' : 'me' }, groupByTopic(v).map((g) => h('section', { class: 'topic' },
-    h('div', { class: 'topic-h' }, h('h2', {}, g.topic || '—'), counts.has(g.topic) ? h('span', { class: 'badge organiser', title: t('m.countTip'), 'data-count': counts.get(g.topic) }, t('m.count', { n: counts.get(g.topic) })) : null),
+    h('div', { class: 'topic-h' }, h('h2', {}, topicLabel(g.topic) || '—'), counts.has(g.topic) ? h('span', { class: 'badge organiser', title: t('m.countTip'), 'data-count': counts.get(g.topic) }, t('m.count', { n: counts.get(g.topic) })) : null),
     KIND_ORDER.concat([...new Set(g.blocks.map((b) => b.kind))].filter((k) => !KIND_ORDER.includes(k))).map((kind) => {
       const bs = g.blocks.filter((b) => b.kind === kind);
       if (!bs.length) return null;
-      return [h('div', { class: 'kind-h' }, t(`m.kind.${kind}`) === `m.kind.${kind}` ? kind : t(`m.kind.${kind}`)), bs.map((b) => {
+      return [h('div', { class: 'kind-h' }, kindLabel(kind)), bs.map((b) => {
         const parts = partsOf(b);
         const mine = mineIds.has(b.id);
         return h('div', { class: `block k-${b.kind} ${mine ? 'mine' : ''}`, 'data-block': b.id },
@@ -376,7 +401,7 @@ async function screenMeeting(id) {
       howTo(),
       mode === 'outsider' ? h('div', { class: 'banner outsider', id: 'outsider-note' }, t('m.outsiderNote'))
         : h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'sw-open' }), t('m.legendOpen')), h('span', {}, h('i', { class: 'sw-lock' }), t('m.legendLocked')), h('span', {}, h('i', { class: 'sw-mine' }), t('m.legendMine')),
-          h('span', { class: 'stat' }, t('m.stats', { o: mine.opened.length, s: mine.sealed ?? '?' }))),
+          sealStats(mine)),
 
       renderMinutes(v, pub, { outsider: mode === 'outsider' }));
   };
@@ -386,6 +411,7 @@ async function screenMeeting(id) {
   side.append(h('div', { class: 'card' }, h('h3', { style: 'margin-top:0' }, t('m.export')),
     h('div', { class: 'stack' },
       h('button', { class: 'btn', style: 'width:100%', id: 'dl-sealed', onclick: () => download(`${m.title}.ember.json`, artefact) }, '⤓ ', t('m.download')),
+      h('button', { class: 'btn', style: 'width:100%', id: 'dl-text', onclick: () => downloadText(`${m.title}.md`, viewToMarkdown(mine)) }, '⤓ ', t('m.downloadText')),
       h('button', { class: 'btn', style: 'width:100%', id: 'dl-public', onclick: async () => download(`${m.title}.public.ember.json`, await api(`/api/meetings/${id}/public`)) }, t('m.downloadPublic')),
       m.organiser ? shareBox(m) : null,
       h('a', { class: 'btn ghost', style: 'width:100%', href: '/ask', 'data-link': '' }, '✦ ', t('m.askThis')))));
@@ -483,8 +509,24 @@ async function screenSeat(token) {
 function viewToText(v) {
   const mine = new Map((v.attributions || []).map((a) => [a.blockId, a.note]));
   const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers]));
-  return groupByTopic(v).map((g) => [`## ${g.topic}${counts.has(g.topic) ? ` (${counts.get(g.topic)} speakers on this topic; identities not recorded)` : ''}`,
+  return groupByTopic(v).map((g) => [`## ${topicLabel(g.topic)}${counts.has(g.topic) ? ` (${counts.get(g.topic)} speakers on this topic; identities not recorded)` : ''}`,
     ...g.blocks.map((b) => `- (${b.kind}) ${b.text}${mine.has(b.id) ? ` {YOUR OWN ATTRIBUTION: ${mine.get(b.id)}}` : ''}`)].join('\n')).join('\n\n');
+}
+// 人读的导出:你能看到的内容,议题名、类型、标注都按界面语言
+function viewToMarkdown(v) {
+  const mine = new Set((v.attributions || []).map((a) => a.blockId));
+  const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers]));
+  const out = [`# ${v.meta?.title || ''}`, '', fmtDate(v.meta?.date || ''), ''];
+  for (const g of groupByTopic(v)) {
+    out.push(`## ${topicLabel(g.topic)}${counts.has(g.topic) ? ` (${t('m.count', { n: counts.get(g.topic) })})` : ''}`, '');
+    for (const b of g.blocks) out.push(`- **${kindLabel(b.kind)}** ${partsOf(b).map((p) => (p.sealId && p.text == null ? `🔒${t('m.sealed')}` : p.text)).join('')}${mine.has(b.id) ? ` _(${t('m.mine')})_` : ''}`);
+    out.push('');
+  }
+  return out.join('\n');
+}
+function downloadText(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 async function buildContext() {
   const { meetings, publicShares } = await api('/api/meetings');

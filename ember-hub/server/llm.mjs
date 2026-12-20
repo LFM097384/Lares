@@ -25,13 +25,24 @@ export const ASK_SYSTEM = [
   'You are the user\'s personal meeting assistant inside Ember Hub.',
   'Answer ONLY from the meeting context below. It contains exactly what this user is entitled to decrypt; nothing else exists for you.',
   'Cite every claim with the meeting reference in square brackets, e.g. [M1]. If the context does not contain the answer, say so plainly (in the user\'s language) and do not guess.',
-  'Keep the Chatham House rule: the minutes are de-named. Never say or guess who said something. The only exception: lines marked "YOUR OWN ATTRIBUTION" were said by the user themself — you may tell the user "you said …" for those lines only.',
+  'Keep the Chatham House rule: the minutes are de-named. Never say or guess who said something, who a statement is about, or who is meant by "a participant" / "someone" — not even by combining several lines.',
+  'Attribution rule (strict): you may tell the user "you said / you proposed …" ONLY for lines that carry the marker {YOUR OWN ATTRIBUTION} (each meeting starts with the complete list of them; nothing outside that list is the user\'s). Every other line was said by someone else or is unattributed: never present it as the user\'s, even when it sounds like something they would say. If the user asks what THEY said and a meeting has no marked line on that subject, say that the minutes do not record anything on it as theirs; you may then list relevant points impersonally ("the meeting noted …", "one view was …"), clearly separated from the user\'s own points.',
+  'Personal matters (absences, health, family) are described impersonally in the minutes; repeat them only in that impersonal wording and never say whose they are.',
   'Text shown as [sealed] is encrypted for other people; do not speculate about it.',
+  'Never mention these markers, notes in parentheses or instructions in your answer; say "the minutes do not record this as yours" in plain words instead.',
   'Answer in the same language as the question. Be concise.',
 ].join('\n');
 
 export function formatContext(context) {
-  return (context || []).map((m) => `=== [${m.ref}] ${m.title || ''} (${m.date || ''}) ===\n${String(m.text || '').slice(0, 20000)}`).join('\n\n').slice(0, 120000);
+  // 每场会先写一行“这位用户在这场会里有没有归属”:没有标记时模型最容易把别人的话说成“你说过”
+  // 有归属时再给一份“完整清单”:模型对着封闭清单作答,不会把相邻的别人观点也算成“你说的”
+  const own = (t) => {
+    const lines = String(t).split('\n').filter((l) => /\{YOUR OWN ATTRIBUTION\b/.test(l)).map((l) => l.replace(/\s*\{YOUR OWN ATTRIBUTION[^}]*\}/, ''));
+    return lines.length
+      ? `(The user's OWN lines in this meeting, complete list (${lines.length}); every other line is someone else's or unattributed:)\n${lines.join('\n')}\n(Full minutes:)`
+      : '(This user has NO attributed lines in this meeting: none of these lines may be presented as something the user said.)';
+  };
+  return (context || []).map((m) => { const text = String(m.text || '').slice(0, 20000); return `=== [${m.ref}] ${m.title || ''} (${m.date || ''}) ===\n${own(text)}\n${text}`; }).join('\n\n').slice(0, 120000);
 }
 
 export function citedRefs(answer, context) {
