@@ -207,3 +207,14 @@ footer { text-align: center; color: var(--faint); font-size: 12px; padding: 20px
   main { padding: 18px 14px 80px; }
   h1, .hero h1 { font-size: 24px; }
 }
+
+/* role banner + "how to read" explainer */
+.banner.who { margin: 0 0 10px; background: var(--open); color: var(--ink, inherit); border-color: var(--open-line); font-weight: 500; }
+.banner.who[data-role="outsider"] { background: var(--sunk); border-color: var(--line); }
+.banner.who[data-role="speaker"] { background: var(--mine); border-color: var(--mine-line); }
+.banner.who[data-role="organiser"] { background: var(--accent-soft); border-color: var(--accent-line); }
+details.howto { margin: 0 0 12px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; font-size: 13.5px; background: var(--card, transparent); }
+details.howto summary { cursor: pointer; font-weight: 600; }
+details.howto ul { margin: 8px 0 2px; padding-left: 18px; color: var(--muted); }
+details.howto li { margin: 3px 0; }
+.locked { cursor: help; }

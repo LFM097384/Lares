@@ -91,6 +91,8 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       store.saveSource(m.id, source);
       await reseal(m);
       m.status = 'ready';
+      m.error = null;
+      store.removeTranscript(m.id); // only kept for crash recovery / retry
       step('seal', 'done');
       log(`meeting ${m.id} sealed (${m.speakers.length} speakers)`);
     } catch (e) {
@@ -100,6 +102,27 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       store.saveMeeting(m); emit(m);
       log(`meeting ${m.id} failed: ${m.error}`);
     }
+  }
+
+  // re-run a meeting from its stored transcript (startup recovery / Retry); false when the transcript is gone
+  function restart(m) {
+    const t = store.transcript(m.id);
+    if (!t?.lines?.length) return false;
+    m.status = 'processing'; m.error = null;
+    m.steps = ['parse', 'dename', 'minutes', 'seal'].map((name) => ({ name, state: 'pending' }));
+    store.saveMeeting(m); emit(m);
+    setImmediate(() => processMeeting(m, t.lines, t.organiserLabel || null));
+    return true;
+  }
+  // startup: a meeting left in "processing" by a crash / restart is resumed, or marked failed (Retry in the UI)
+  for (const id of store.meetingIds()) {
+    const m = store.meeting(id);
+    if (m?.status !== 'processing') continue;
+    if (restart(m)) { log(`meeting ${m.id} resumed after restart`); continue; }
+    m.status = 'error'; m.error = 'interrupted';
+    for (const s of m.steps || []) if (s.state === 'active') s.state = 'error';
+    store.saveMeeting(m);
+    log(`meeting ${m.id} was interrupted and has no stored transcript: marked failed`);
   }
 
   function userFromReq(req) {
@@ -247,8 +270,14 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       const publicShares = (user.shares || []).map((t) => { const m = store.meeting(store.shares[t] || ''); return m && m.shareToken === t && !involved(m, user) ? { token: t, title: m.title, date: m.date, role: 'outsider' } : null; }).filter(Boolean);
       return send(res, 200, { meetings, publicShares });
     }
-    if (p === '/api/meetings' && method === 'POST') {
+    if (p === '/api/meetings/sample' && method === 'POST') { // first run: the demo transcript, the current user as organiser (the chair)
       const b = await body(req);
+      const zh = b.lang === 'zh';
+      const transcript = readFileSync(path.join(HERE, '..', '..', 'ember', 'seal', 'demo', zh ? 'kl-weekly.zh.txt' : 'kl-weekly.txt'), 'utf8');
+      req._sample = { transcript, title: zh ? '知识实验室周会（演示）' : 'Knowledge Lab weekly (demo)', lang: zh ? 'zh' : 'en', myLabel: parseTranscript(transcript).speakers[0] };
+    }
+    if ((p === '/api/meetings' || p === '/api/meetings/sample') && method === 'POST') {
+      const b = req._sample || await body(req);
       const parsed = parseTranscript(String(b.transcript || ''));
       if (!parsed.lines.length) return fail(res, 400, 'empty_transcript');
       const title = String(b.title || '').trim().slice(0, 120) || 'Untitled meeting';
@@ -261,7 +290,9 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
         steps: ['parse', 'dename', 'minutes', 'seal'].map((name) => ({ name, state: 'pending' })), format: parsed.format,
       };
       store.saveMeeting(m);
-      setImmediate(() => processMeeting(m, parsed.lines.map(({ speaker, text, t }) => ({ speaker, text, t })), me));
+      const lines = parsed.lines.map(({ speaker, text, t }) => ({ speaker, text, t }));
+      store.saveTranscript(m.id, { lines, organiserLabel: me });
+      setImmediate(() => processMeeting(m, lines, me));
       return send(res, 201, meetingDetail(m, user, origin));
     }
     if ((mm = /^\/api\/meetings\/([\w-]+)(\/[\w/%.-]+)?$/.exec(p))) {
@@ -296,6 +327,11 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
           return send(res, 200, { token: m.shareToken, url: `${origin}/p/${m.shareToken}` });
         }
         if (method === 'DELETE') { if (m.shareToken) { delete store.shares[m.shareToken]; store.saveShares(); m.shareToken = null; store.saveMeeting(m); } return send(res, 200, { ok: true }); }
+      }
+      if (sub === '/retry' && method === 'POST' && isOwner) {
+        if (m.status !== 'error') return fail(res, 409, 'not_failed');
+        if (!restart(m)) return fail(res, 409, 'no_transcript');
+        return send(res, 200, meetingDetail(m, user, origin));
       }
       if ((mm = /^\/speakers\/(.+)\/reset$/.exec(sub)) && method === 'POST' && isOwner) {
         return serial(m.id, async () => {

@@ -41,9 +41,13 @@ export class Store {
   saveMeeting(m) { this.write(`meetings/${m.id}.json`, m); }
   source(id) { return this.read(`meetings/${id}.source.json`, null); }
   saveSource(id, s) { this.write(`meetings/${id}.source.json`, s); }
+  // 处理中的转写(只为崩溃恢复 / 重试保留;封存成功后删除)
+  transcript(id) { return this.read(`meetings/${id}.transcript.json`, null); }
+  saveTranscript(id, t) { this.write(`meetings/${id}.transcript.json`, t); }
+  removeTranscript(id) { this.remove(`meetings/${id}.transcript.json`); }
   artefact(id) { return this.read(`meetings/${id}.artefact.json`, null); }
   saveArtefact(id, a) { this.write(`meetings/${id}.artefact.json`, a); }
   meetingIds() {
-    return readdirSync(path.join(this.dir, 'meetings')).filter((f) => /^[\w-]+\.json$/.test(f) && !/\.(source|artefact)\.json$/.test(f)).map((f) => f.slice(0, -5));
+    return readdirSync(path.join(this.dir, 'meetings')).filter((f) => /^[\w-]+\.json$/.test(f) && !/\.(source|artefact|transcript)\.json$/.test(f)).map((f) => f.slice(0, -5));
   }
 }

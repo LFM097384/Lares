@@ -44,7 +44,8 @@ test('DeepSeek smoke: demo transcript → sealed minutes', { skip: !on && 'set E
     assert.ok(named.every((p) => /Kofi|Okafor/.test(p)), `sealed span names ${named}: ${s.plaintext}`);
   }
   for (const b of room.blocks) assert.deepEqual(attributedMentions(b.text, SPEAKERS), [], `room view attributes: ${b.text}`);
-  for (const it of r.items) if (/surger/i.test([it.text, ...it.sensitive.map((x) => x.plaintext)].join(' ')) && it.provenance.length) assert.ok(it.provenance.includes('Kofi Okafor'), `surgery attributed to ${it.provenance}`);
+  // the statement of the absence / its reason is Kofi's (a well-wish about it may be the organiser's)
+  for (const it of r.items) if (/surger/i.test([it.text, ...it.sensitive.map((x) => x.plaintext)].join(' ')) && /absen|away|out next|reason|leave/i.test(it.sensitive.map((x) => x.plaintext).join(' ')) && it.provenance.length) assert.ok(it.provenance.includes('Kofi Okafor'), `surgery attributed to ${it.provenance}`);
   console.log('room view\n' + renderView(room).split('\n').slice(0, 30).join('\n'));
   const blob = JSON.stringify(art);
   for (const n of SPEAKERS) assert.ok(!blob.includes(n), `artefact leaks ${n}`);

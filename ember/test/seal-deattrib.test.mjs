@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createScriptedLLM, defaultMockHandler } from '../core/mock-llm.mjs';
 import { parseTranscript } from '../seal/transcript.mjs';
-import { processTranscript, checkedProvenance, WITHHELD } from '../seal/from-transcript.mjs';
+import { processTranscript, checkedProvenance, keepSpan, WITHHELD } from '../seal/from-transcript.mjs';
 import { generateIdentity, publicIdentity } from '../seal/identity.mjs';
 import { chathamPlus } from '../seal/policy.mjs';
 import { sealArtefact, openArtefact } from '../seal/artefact.mjs';
@@ -97,4 +97,16 @@ test('attributedMentions: speaking / acting positions vs topic positions', () =>
   assert.equal(attributedMentions("One participant's parent is having surgery.", N).length, 0);
   assert.equal(attributedMentions('陈美雅表示同意。', ['陈美雅']).length, 1);
   assert.equal(attributedMentions('盲标由佐藤花负责。', ['佐藤花']).length, 0);
+});
+
+test('over-sealing: ordinary figures, dates and generic phrases are not room-only; technical words are not personal cues', () => {
+  const figs = ['71.4', '58.9', 'twelve and a half points'];
+  for (const t of ['January 15', '0.81 kappa', '18,500 dollars', '6,800', '1,000 dollar reserve', '1,200 items', 'a named participant', '1月15日'])
+    assert.equal(keepSpan(t, 'unpublished', 'A budget line.', figs), false, t);
+  for (const t of ['71.4 percent', 'about twelve and a half points', 'because of a personal commitment', "a parent's surgery"])
+    assert.equal(keepSpan(t, 'personal', 'x', figs), true, t);
+  assert.equal(keepSpan('2,000 dollars', 'money-person', 'A participant asked about a pay rise of 2,000 dollars.', figs), true);
+  for (const t of ['a family of models', 'the model family', 'an ill-posed question', 'the operation on the data', 'a mental model', 'a separation from the baseline'])
+    assert.equal(hasPersonalCue(t), false, t);
+  for (const t of ['he is ill', "my dad's surgery", 'mental health', 'her operation']) assert.equal(hasPersonalCue(t), true, t);
 });

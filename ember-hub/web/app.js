@@ -207,6 +207,12 @@ async function screenDemo(slug) {
 }
 
 // ---------- 2. 书架 ----------
+async function trySample(e) {
+  e.target.disabled = true; e.target.textContent = t('lib.sampling');
+  const m = await api('/api/meetings/sample', { method: 'POST', body: { lang: getLang() } });
+  history.pushState({}, '', `/m/${m.id}`);
+  screenMeeting(m.id);
+}
 async function screenLibrary() {
   view.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
   const { meetings, publicShares } = await api('/api/meetings');
@@ -216,7 +222,7 @@ async function screenLibrary() {
     h('div', { class: 'foot' }, roleBadge(m), m.organiser ? h('span', { class: 'faint small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null));
   view.replaceChildren(h('div', {},
     h('div', { class: 'section-h', style: 'margin-top:0' }, h('h1', {}, t('lib.title')), h('a', { class: 'btn primary', href: '/new', 'data-link': '' }, '+ ', t('lib.new'))),
-    meetings.length ? h('div', { class: 'cards', id: 'meetings' }, meetings.map(card)) : h('div', { class: 'empty' }, h('p', {}, t('lib.empty')), h('a', { class: 'btn primary', href: '/new', 'data-link': '' }, t('lib.new'))),
+    meetings.length ? h('div', { class: 'cards', id: 'meetings' }, meetings.map(card)) : h('div', { class: 'empty' }, h('p', {}, t('lib.empty')), h('div', { class: 'row', style: 'justify-content:center' }, h('button', { class: 'btn accent', id: 'try-sample', onclick: trySample }, '▶ ', t('lib.sample')), h('a', { class: 'btn', href: '/new', 'data-link': '' }, t('lib.new'))), h('p', { class: 'small faint' }, t('lib.sampleNote'))),
     publicShares.length ? [h('div', { class: 'section-h' }, h('h2', { style: 'margin:0' }, t('lib.public')), h('span', { class: 'small muted' }, t('lib.publicNote'))),
       h('div', { class: 'cards', id: 'shares' }, publicShares.map((s) => h('a', { class: 'mcard', href: `/p/${s.token}`, 'data-link': '' },
         h('span', { class: 'd' }, fmtDate(s.date)), h('div', { class: 't' }, s.title), h('div', { class: 'foot' }, h('span', { class: 'badge' }, t('role.outsider'))))))] : null));
@@ -233,12 +239,17 @@ function progressList(steps, id = '') {
       s.state === 'active' ? h('span', { class: 'small faint elapsed', 'data-since': stepStart.get(k) }, '0s') : null);
   }));
 }
-function watchProgress(id, box, onReady) {
+function failBanner(id, err, canRetry) {
+  const b = h('div', { class: 'banner warn', id: 'failed', style: 'margin-top:12px' }, t('m.error', { e: err === 'interrupted' ? (getLang() === 'zh' ? '处理被中断（服务重启）' : 'interrupted by a restart') : err }));
+  if (canRetry) b.append(' ', h('button', { class: 'btn sm', id: 'retry', style: 'margin-left:10px', onclick: async (e) => { e.target.disabled = true; e.target.textContent = t('m.retrying'); try { await api(`/api/meetings/${id}/retry`, { method: 'POST' }); } catch (x) { b.append(' ', t('err.generic', { e: x.message })); return; } screenMeeting(id); } }, t('m.retry')));
+  return b;
+}
+function watchProgress(id, box, onReady, canRetry = false) {
   const es = new EventSource(`/api/meetings/${id}/events`);
   const tick = setInterval(() => { if (!box.isConnected) { clearInterval(tick); es.close(); return; } for (const el of box.querySelectorAll('.elapsed')) el.textContent = `${Math.round((Date.now() - Number(el.dataset.since)) / 1000)}s`; }, 500);
   es.onmessage = (ev) => {
     const p = JSON.parse(ev.data);
-    box.replaceChildren(progressList(p.steps, id), p.status === 'error' ? h('div', { class: 'banner warn', style: 'margin-top:12px' }, t('step.failed', { e: p.error })) : h('p', { class: 'small faint', style: 'margin:12px 0 0' }, t('step.note')));
+    box.replaceChildren(progressList(p.steps, id), p.status === 'error' ? failBanner(id, p.error, canRetry) : h('p', { class: 'small faint', style: 'margin:12px 0 0' }, t('step.note')));
     if (p.status !== 'processing') { es.close(); clearInterval(tick); if (p.status === 'ready') onReady(); }
   };
   return es;
@@ -347,8 +358,8 @@ async function screenMeeting(id) {
     const box = h('div', { class: 'card narrow' });
     view.replaceChildren(head, h('div', { class: 'narrow' }, h('h2', {}, t('step.title'))), box);
     box.append(progressList(m.steps, id));
-    if (m.status === 'processing') watchProgress(id, box, () => screenMeeting(id));
-    else box.append(h('div', { class: 'banner warn', style: 'margin-top:12px' }, t('m.error', { e: m.error })));
+    if (m.status === 'processing') watchProgress(id, box, () => screenMeeting(id), !!m.organiser);
+    else box.append(failBanner(id, m.error, !!m.organiser));
     return;
   }
   let opened;
@@ -361,10 +372,12 @@ async function screenMeeting(id) {
     seg.replaceChildren(...[['me', 'm.viewMe'], ['outsider', 'm.viewOutsider']].map(([k, l]) => h('button', { class: mode === k ? 'on' : '', role: 'tab', 'data-viewas': k, onclick: () => { mode = k; draw(); } }, t(l))));
     const v = mode === 'me' ? mine : pub;
     body.replaceChildren(
+      h('div', { class: 'banner who', id: 'who-note', 'data-role': mode === 'outsider' ? 'outsider' : m.role }, t(`m.who.${mode === 'outsider' ? 'outsider' : m.role}`)),
+      howTo(),
       mode === 'outsider' ? h('div', { class: 'banner outsider', id: 'outsider-note' }, t('m.outsiderNote'))
         : h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'sw-open' }), t('m.legendOpen')), h('span', {}, h('i', { class: 'sw-lock' }), t('m.legendLocked')), h('span', {}, h('i', { class: 'sw-mine' }), t('m.legendMine')),
           h('span', { class: 'stat' }, t('m.stats', { o: mine.opened.length, s: mine.sealed ?? '?' }))),
-      m.organiser && mode === 'me' ? h('div', { class: 'banner', style: 'margin-top:10px' }, t('m.organiserNote')) : null,
+
       renderMinutes(v, pub, { outsider: mode === 'outsider' }));
   };
   draw();
@@ -381,6 +394,12 @@ async function screenMeeting(id) {
     h('div', { class: 'layout' }, h('div', {},
       h('div', { class: 'row', style: 'justify-content:space-between' }, h('div', { class: 'row' }, h('span', { class: 'small muted' }, t('m.viewAs')), seg),
         h('span', { class: 'badge ok', title: S.config.ember?.id || '' }, '✓ ', t('m.signed'))), body), side));
+}
+function howTo() {
+  const d = h('details', { class: 'howto', id: 'howto' }, h('summary', {}, t('m.howTitle')), h('ul', {}, ['m.how1', 'm.how2', 'm.how3', 'm.how4'].map((k) => h('li', {}, t(k)))));
+  if (localStorage.getItem('eh.howto') !== 'closed') d.open = true;
+  d.ontoggle = () => localStorage.setItem('eh.howto', d.open ? 'open' : 'closed');
+  return d;
 }
 function shareBox(m) {
   const box = h('div', { id: 'sharebox' });
@@ -555,6 +574,8 @@ async function screenPublic(token) {
     h('div', { class: 'small muted' }, t('pub.title'), ' · ', fmtDate(v.meta.date)),
     h('h1', { id: 'ptitle' }, v.meta.title),
     h('div', { class: 'pub-rule' }, h('span', { style: 'font-size:18px' }, '⚖'), h('div', {}, h('div', {}, t('pub.rule')), h('div', { class: 'small faint', style: 'margin-top:4px' }, t('pub.signed')))),
+    h('div', { class: 'banner who', id: 'who-note', 'data-role': 'outsider' }, t('m.who.outsider')),
+    howTo(),
     renderMinutes(v, v, { outsider: true }),
     S.user ? null : h('p', { style: 'margin-top:36px;text-align:center' }, h('a', { class: 'btn', href: '/welcome', 'data-link': '' }, t('pub.cta')))));
 }

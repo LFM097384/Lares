@@ -63,15 +63,28 @@ export function checkedProvenance(llmLabels, text, lines) {
   return ok.length ? ok : lex.slice(0, 1); // the model was wrong: only the single best-supported speaker
 }
 
+// A model span that is only a figure / date / generic reference is room-only only with deterministic evidence: a number
+// a speaker put under confidentiality, or money in a claim about someone's own affairs (over-sealing made minutes useless:
+// deadlines, budgets, quotes and agreement scores came out as [sealed]).
+const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec';
+const FIG_ONLY = new RegExp(`^(?:about|around|roughly|some|nearly|almost|over|under|by|in|on|of|a|the|${MONTHS}|\\d[\\d,.]*|[$€£¥%]|percent|per\\s*cent|points?|percentage|dollars?|euros?|pounds?|usd|eur|kappa|items?|questions?|seeds?|runs?|weeks?|days?|months?|years?|reserve|dollar|[\\s\\p{P}]|元|万|个|月|日|号|点|美元|百分之|[零〇一二两三四五六七八九十百千])+$`, 'iu');
+const GENERIC = /^(?:an?|the|one|another|some)?\s*(?:named\s+|other\s+)?(?:participant|member|person|speaker|colleague|attendee)s?$|^(?:一位|另一位|某位)?(?:参会者|成员|发言者)$/i;
+export function keepSpan(text, category, claim, figs = []) {
+  const s = String(text ?? '').trim();
+  if (!s || GENERIC.test(s)) return false;
+  if (FIG_ONLY.test(s)) return figureSpans(s, figs).length > 0 || (category === 'money-person' && hasPersonalCue(claim));
+  return true;
+}
+
 const ALIGN_PROMPT = `You prepare sealed meeting minutes. You get the transcript LINES (speakers labelled S1, S2, …; person names masked as tokens like [Speaker 2] / [Person 1]) and the numbered public CLAIMS already written from them. Do three things:
 1. claims: for each claim, the speaker labels whose lines contributed its content (usually 1–2; [] if none).
 2. spans: inside a claim, the exact substrings that are ROOM-ONLY. The group is small (4–6 people), so anything that narrows down WHO is room-only even without a name. Categories:
    "personal" — personal or family matters, health, absences and the REASONS for them (keep the bare fact "one participant will be away next week" public, seal the reason / detail);
-   "unpublished" — unpublished or confidential results and their numbers, anything marked "keep inside the group";
-   "money-person" — money tied to a person (pay, grants held, personal spending);
+   "unpublished" — results or numbers a speaker explicitly marked as unpublished / confidential / "keep inside the group" (ordinary numbers — dates, deadlines, budgets, quotes, item counts, agreement scores — are NOT room-only);
+   "money-person" — money tied to one identifiable person (their pay, a grant they personally hold, their personal spending); team or project budgets and costs are NOT room-only;
    "identifying" — any other detail that would single out one member (role, seniority, a distinctive circumstance).
-   Copy each span EXACTLY as it appears in the claim (a phrase or number). If the claim is mostly room-only, return {"i":N,"whole":true} instead.
-3. omitted: room-only statements from the LINES that NO claim covers (a private matter, a confidential detail), each as one IMPERSONAL sentence that names nobody: refer to any person only as "a participant" (never a token like [Speaker 2], never a label like S3, never a name; do not say who said it), with the speaker labels of the lines it came from in "s".
+   Copy each span EXACTLY as it appears in the claim (a phrase or number). Never mark a generic phrase ("a participant", "a named participant") as a span. If the claim is mostly room-only, return {"i":N,"whole":true} instead. When nothing is room-only, return no span: most claims have none.
+3. omitted: PRIVATE matters from the LINES that NO claim covers (personal / family / health matters, the reason for an absence, a confidential result; never ordinary meeting content, logistics or opinions), each as one IMPERSONAL sentence that names nobody: refer to any person only as "a participant" (never a token like [Speaker 2], never a label like S3, never a name; do not say who said it), with the speaker labels of the lines it came from in "s".
 Never output real names. Output only JSON: {"claims":[{"i":1,"s":["S2"]}],"spans":[{"i":3,"text":"...","category":"personal"},{"i":5,"whole":true,"category":"personal"}],"omitted":[{"text":"...","s":["S4"]}]}`;
 
 async function llmAlign(llm, claims, maskedLines) {
@@ -81,15 +94,15 @@ async function llmAlign(llm, claims, maskedLines) {
   const labels = (r) => [...new Set((Array.isArray(r?.s) ? r.s : []).map((x) => back.get(String(x).trim())).filter(Boolean))];
   const user = `LINES:\n${maskedLines.map((l) => `${codes.get(l.speaker)}: ${l.text}`).join('\n')}\n\nCLAIMS:\n${claims.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nReturn the JSON now.`;
   const { data } = await chatJSON(llm, [{ role: 'system', content: ALIGN_PROMPT }, { role: 'user', content: user }], { temperature: 0 });
-  const prov = new Map(), spans = new Map(), whole = new Set(), omitted = [];
+  const prov = new Map(), spans = new Map(), whole = new Map(), omitted = [];
   for (const r of Array.isArray(data?.claims) ? data.claims : []) {
     const i = Number(r?.i) - 1, s = labels(r);
     if (i >= 0 && i < claims.length && s.length) prov.set(i, s);
   }
   for (const r of Array.isArray(data?.spans) ? data.spans : []) {
     const i = Number(r?.i) - 1, text = String(r?.text ?? '').trim();
-    if (i >= 0 && i < claims.length && (r?.whole === true || r?.whole === 'true')) { whole.add(i); continue; }
-    if (i >= 0 && i < claims.length && text.length >= 2 && claims[i].includes(text)) { if (!spans.has(i)) spans.set(i, []); spans.get(i).push(text); }
+    if (i >= 0 && i < claims.length && (r?.whole === true || r?.whole === 'true')) { whole.set(i, String(r?.category ?? '')); continue; }
+    if (i >= 0 && i < claims.length && text.length >= 2 && claims[i].includes(text)) { if (!spans.has(i)) spans.set(i, []); spans.get(i).push({ text, category: String(r?.category ?? '') }); }
   }
   for (const r of Array.isArray(data?.omitted) ? data.omitted : []) {
     const text = String(r?.text ?? '').trim();
@@ -195,7 +208,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   // provenance
   const maskedLines = clean.map((l) => ({ speaker: l.speaker, text: redactPII(P.mask(l.text).text, cap.transcript.roster || []) }));
   const claimsForAlign = items.map((i) => unmask(i.gateText));
-  let al = { prov: new Map(), spans: new Map(), whole: new Set(), omitted: [] };
+  let al = { prov: new Map(), spans: new Map(), whole: new Map(), omitted: [] };
   if (llm) { try { al = await llmAlign(llm, items.map((i) => i.gateText), maskedLines); } catch { /* lexical fallback */ } }
   // room-only material → sealed for the room (participants + organiser). Sources: the alignment pass (LLM) and the
   // deterministic backstop (personal / health / pay cues; numbers a speaker put under confidentiality), which applies
@@ -208,8 +221,9 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     it.provenance = checkedProvenance(al.prov.get(i), claimsForAlign[i], clean);
     if (it.text === WITHHELD) { if (hasPersonalCue(it.topic) || hasPersonalCue(it.sensitive[0]?.plaintext)) it.topic = ROOM; return; }
     const original = it.text;
-    if (al.whole.has(i)) { sealWhole(it, original); return; }
-    const spans = [...new Set([...(al.spans.get(i) || []), ...figureSpans(original, figs), ...personalSpans(original)])].sort((a, b) => b.length - a.length);
+    // the model over-seals: a whole-claim seal needs deterministic evidence (a personal cue or a confidential figure)
+    if (al.whole.has(i) && (hasPersonalCue(original) || figureSpans(original, figs).length)) { sealWhole(it, original); return; }
+    const spans = [...new Set([...(al.spans.get(i) || []).filter((x) => keepSpan(x.text, x.category, original, figs)).map((x) => x.text), ...figureSpans(original, figs), ...personalSpans(original)])].sort((a, b) => b.length - a.length);
     for (const sp of spans) {
       if (!sp.trim() || !it.text.includes(sp)) continue; // overlapped by a longer span already sealed
       const ph = `[room-only ${it.sensitive.length + 1}]`;

@@ -4,7 +4,7 @@
 
 // personal / family / health / legal-status / pay cues (en + zh)
 export const PERSONAL_CUES = [
-  /\b(?:medical|medic(?:ation|ine)|surger(?:y|ies)|surgical|operation on|hospitali[sz]\w*|hospital|clinic|illness|ill\b|sick(?:ness)?|health|diagnos\w*|cancer|chemo\w*|therap(?:y|ist)|mental|anxiety|depress\w*|burn-?out|injur\w*|pregnan\w*|maternity|paternity|parental leave|childcare|funeral|bereave\w*|passed away|died|grief|divorce\w*|separat(?:ed|ion) from|wedding|honeymoon|disabilit\w*)\b/i,
+  /\b(?:medical|medic(?:ation|ine)|surger(?:y|ies)|surgical|(?:an|his|her|my|their) operation\b|hospitali[sz]\w*|hospital|clinic|illness|ill(?![\w-])|sick(?:ness)?|health|diagnos\w*|cancer|chemo\w*|therap(?:y|ist)|mental (?:health|illness)|anxiety|depress\w*|burn-?out|injur\w*|pregnan\w*|maternity|paternity|parental leave|childcare|funeral|bereave\w*|passed away|died|grief|divorce\w*|separat(?:ed|ion) from (?:my|his|her|their) (?:wife|husband|partner)|wedding|honeymoon|disabilit\w*)\b/i,
   /\b(?:family (?:matter|emergency|reasons?|issue|member)s?|personal (?:matter|reasons?|issue)s?|(?:my|his|her|their|your|a) (?:dad|mum|mom|father|mother|parents?|wife|husband|partner|son|daughter|kids?|child(?:ren)?|brother|sister)(?:'s)?)\b/i,
   /\b(?:salar(?:y|ies)|pay (?:rise|raise|cut|grade)|his pay|her pay|bonus|stipend|visa|immigration|work permit|residence permit|green card)\b/i,
   /(?:手术|住院|医院|看病|生病|病假|病情|病了|疾病|癌|化疗|抑郁|焦虑|怀孕|产假|陪产|育儿|葬礼|去世|离婚|婚礼|签证|居留|工资|薪水|薪资|奖金|家里的事|家事|私事|(?:我|他|她|你)(?:爸|妈|父亲|母亲|爸爸|妈妈|老婆|老公|孩子|儿子|女儿))/,
