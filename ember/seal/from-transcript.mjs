@@ -18,6 +18,7 @@ import { redactPII, PUBLIC_FIGURES } from '../core/gate/l1.mjs';
 import { dominantLang, selfFigures } from '../core/gate/guard.mjs';
 import { chatJSON } from '../core/gate/llm.mjs';
 import { POLICY } from './policy.mjs';
+import { confidentialFigures, figureSpans, personalSpans, hasPersonalCue } from './sensitive.mjs';
 
 export const WITHHELD = '[withheld]';
 const PUB = new Set(PUBLIC_FIGURES);
@@ -47,9 +48,14 @@ export function lexicalProvenance(text, lines) {
 
 const ALIGN_PROMPT = `You prepare sealed meeting minutes. You get the transcript LINES (speakers labelled S1, S2, …; person names masked as tokens like [Speaker 2] / [Person 1]) and the numbered public CLAIMS already written from them. Do three things:
 1. claims: for each claim, the speaker labels whose lines contributed its content (usually 1–2; [] if none).
-2. spans: inside a claim, the exact substrings that are ROOM-ONLY — material the speakers marked as confidential or not for outside the group (e.g. unpublished results and their numbers, "keep this inside the group"), or someone's private / health / family matter. Copy each span EXACTLY as it appears in the claim (a short phrase or number, not the whole claim unless the whole claim is room-only).
+2. spans: inside a claim, the exact substrings that are ROOM-ONLY. The group is small (4–6 people), so anything that narrows down WHO is room-only even without a name. Categories:
+   "personal" — personal or family matters, health, absences and the REASONS for them (keep the bare fact "one participant will be away next week" public, seal the reason / detail);
+   "unpublished" — unpublished or confidential results and their numbers, anything marked "keep inside the group";
+   "money-person" — money tied to a person (pay, grants held, personal spending);
+   "identifying" — any other detail that would single out one member (role, seniority, a distinctive circumstance).
+   Copy each span EXACTLY as it appears in the claim (a phrase or number). If the claim is mostly room-only, return {"i":N,"whole":true} instead.
 3. omitted: room-only statements from the LINES that NO claim covers (a private matter, a confidential detail), each as one neutral sentence using the masked tokens, with its speaker labels.
-Never output real names. Output only JSON: {"claims":[{"i":1,"s":["S2"]}],"spans":[{"i":3,"text":"..."}],"omitted":[{"topic":"...","text":"...","s":["S4"]}]}`;
+Never output real names. Output only JSON: {"claims":[{"i":1,"s":["S2"]}],"spans":[{"i":3,"text":"...","category":"personal"},{"i":5,"whole":true,"category":"personal"}],"omitted":[{"text":"...","s":["S4"]}]}`;
 
 async function llmAlign(llm, claims, maskedLines) {
   const codes = new Map(); // label → S#
@@ -58,20 +64,21 @@ async function llmAlign(llm, claims, maskedLines) {
   const labels = (r) => [...new Set((Array.isArray(r?.s) ? r.s : []).map((x) => back.get(String(x).trim())).filter(Boolean))];
   const user = `LINES:\n${maskedLines.map((l) => `${codes.get(l.speaker)}: ${l.text}`).join('\n')}\n\nCLAIMS:\n${claims.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nReturn the JSON now.`;
   const { data } = await chatJSON(llm, [{ role: 'system', content: ALIGN_PROMPT }, { role: 'user', content: user }], { temperature: 0 });
-  const prov = new Map(), spans = new Map(), omitted = [];
+  const prov = new Map(), spans = new Map(), whole = new Set(), omitted = [];
   for (const r of Array.isArray(data?.claims) ? data.claims : []) {
     const i = Number(r?.i) - 1, s = labels(r);
     if (i >= 0 && i < claims.length && s.length) prov.set(i, s);
   }
   for (const r of Array.isArray(data?.spans) ? data.spans : []) {
     const i = Number(r?.i) - 1, text = String(r?.text ?? '').trim();
+    if (i >= 0 && i < claims.length && (r?.whole === true || r?.whole === 'true')) { whole.add(i); continue; }
     if (i >= 0 && i < claims.length && text.length >= 2 && claims[i].includes(text)) { if (!spans.has(i)) spans.set(i, []); spans.get(i).push(text); }
   }
   for (const r of Array.isArray(data?.omitted) ? data.omitted : []) {
     const text = String(r?.text ?? '').trim();
     if (text) omitted.push({ topic: String(r?.topic ?? '').trim(), text, provenance: labels(r) });
   }
-  return { prov, spans, omitted };
+  return { prov, spans, whole, omitted };
 }
 const claimText = (c) => (typeof c === 'string' ? c : String(c?.text ?? ''));
 
@@ -145,18 +152,29 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   // provenance
   const maskedLines = clean.map((l) => ({ speaker: l.speaker, text: redactPII(P.mask(l.text).text, cap.transcript.roster || []) }));
   const claimsForAlign = items.map((i) => unmask(i.gateText));
-  let al = { prov: new Map(), spans: new Map(), omitted: [] };
+  let al = { prov: new Map(), spans: new Map(), whole: new Set(), omitted: [] };
   if (llm) { try { al = await llmAlign(llm, items.map((i) => i.gateText), maskedLines); } catch { /* lexical fallback */ } }
+  // room-only material → sealed for the room (participants + organiser). Sources: the alignment pass (LLM) and the
+  // deterministic backstop (personal / health / pay cues; numbers a speaker put under confidentiality), which applies
+  // with or without an LLM. A block that is mostly room-only is sealed whole under the neutral "Room-only" topic.
+  const ROOM = L === 'zh' ? '会内事项' : 'Room-only';
+  const figs = confidentialFigures(clean);
+  const solid = (s) => String(s).replace(/\[room-only \d+\]/g, '').replace(/[\s\p{P}\p{S}]/gu, '').length;
+  const sealWhole = (it, original) => { it.text = WITHHELD; it.sensitive = [{ placeholderText: WITHHELD, plaintext: unmask(original) }]; it.names = []; it.topic = ROOM; };
   items.forEach((it, i) => {
     it.provenance = al.prov.get(i) || lexicalProvenance(claimsForAlign[i], clean);
-    // room-only spans the alignment pass found inside a public claim → sealed for the room (participants + organiser)
-    if (it.text === WITHHELD) return;
-    for (const sp of (al.spans.get(i) || []).sort((a, b) => b.length - a.length)) {
-      if (!it.text.includes(sp)) continue;
+    if (it.text === WITHHELD) { if (hasPersonalCue(it.topic) || hasPersonalCue(it.sensitive[0]?.plaintext)) it.topic = ROOM; return; }
+    const original = it.text;
+    if (al.whole.has(i)) { sealWhole(it, original); return; }
+    const spans = [...new Set([...(al.spans.get(i) || []), ...figureSpans(original, figs), ...personalSpans(original)])].sort((a, b) => b.length - a.length);
+    for (const sp of spans) {
+      if (!sp.trim() || !it.text.includes(sp)) continue; // overlapped by a longer span already sealed
       const ph = `[room-only ${it.sensitive.length + 1}]`;
       it.text = it.text.split(sp).join(ph);
       it.sensitive.push({ placeholderText: ph, plaintext: unmask(sp) });
     }
+    if (it.text !== original && solid(it.text) < 0.5 * solid(original)) { sealWhole(it, original); return; }
+    if (hasPersonalCue(it.topic) || figureSpans(it.topic, figs).length) it.topic = ROOM;
     it.names = it.names.filter((n) => it.text.includes(n.token));
   });
   // room-only statements no public claim covers (e.g. a private matter the gate dropped) → sealed items
@@ -171,5 +189,19 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   const meta = { meetingId: randomUUID(), title: String(title), date: date || new Date(ts).toISOString().slice(0, 10), lang: L, policy: POLICY, participants: labels.map((_, i) => `p${i + 1}`) };
   const source = { v: 1, meta, items: outItems, speakers: labels, organiserKey: organiserKey ?? null };
   step('done');
-  return { source, minutesText: String(cap.out?.digestStrict ?? ''), items: outItems };
+  return { source, minutesText: publicMinutesText(outItems, meta), items: outItems };
+}
+
+/** The public layer as text (what an outsider reads): sealed spans → [sealed], private name tokens → [sealed]. */
+export function publicMinutesText(items, meta = {}) {
+  const out = [`# ${meta.title || 'Minutes'}${meta.date ? ` (${meta.date})` : ''}`];
+  let topic = null;
+  for (const it of items) {
+    if (it.topic !== topic) { topic = it.topic; out.push('', `## ${topic}`); }
+    let s = String(it.text);
+    for (const n of it.names || []) s = s.split(n.token).join(n.public ? n.realName : '[sealed]');
+    for (const x of it.sensitive || []) s = s.split(x.placeholderText).join('[sealed]');
+    out.push(`- [${it.kind}] ${s}`);
+  }
+  return out.join('\n') + '\n';
 }

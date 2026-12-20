@@ -10,6 +10,7 @@ import { processTranscript, lexicalProvenance, WITHHELD } from '../seal/from-tra
 import { generateIdentity, publicIdentity } from '../seal/identity.mjs';
 import { chathamPlus, sealCounts } from '../seal/policy.mjs';
 import { sealArtefact, openArtefact } from '../seal/artefact.mjs';
+import { personalSpans, confidentialFigures, figureSpans } from '../seal/sensitive.mjs';
 
 const DEMO = fileURLToPath(new URL('../seal/demo/kl-weekly.txt', import.meta.url));
 const DEMO_ZH = fileURLToPath(new URL('../seal/demo/kl-weekly.zh.txt', import.meta.url));
@@ -121,4 +122,51 @@ test('provenance stays in memory: processTranscript writes nothing to disk and k
   // the only copy of "who said what" is the returned source (held by the hub); items carry labels only in `provenance`
   for (const it of r.items) for (const k of Object.keys(it)) assert.ok(['topic', 'kind', 'text', 'provenance', 'sensitive', 'names'].includes(k), k);
   assert.ok(r.items.every((i) => i.text !== WITHHELD || i.sensitive.length === 1));
+});
+
+test('backstop: personal clauses and confidential figures are found deterministically', () => {
+  assert.deepEqual(personalSpans('One participant would be absent from the next meeting because of a family medical matter, and urgent items would be handled by others.'), ['because of a family medical matter']);
+  assert.deepEqual(personalSpans("I'll be out for my dad's surgery next week."), ["for my dad's surgery next week"]);
+  assert.deepEqual(personalSpans('下周我要请假，我爸要做手术，周二的组会来不了。'), ['我爸要做手术']);
+  assert.deepEqual(personalSpans('The venue quote came in at 6,800.'), []);
+  const figs = confidentialFigures(parseTranscript(readFileSync(DEMO, 'utf8')));
+  assert.ok(figs.includes('71.4') && figs.includes('58.9'), figs.join(' '));
+  assert.ok(!figs.includes('18,500') && !figs.includes('2,400'), 'budget figures are not confidential');
+  assert.ok(figs.includes('twelve and a half points'), 'spelled-out derived gain');
+  assert.deepEqual(figureSpans('a gain of about Twelve and a half points', figs), ['Twelve and a half points']);
+  assert.deepEqual(figureSpans('reaches 71.4 percent exact match (vs 58.9%)', figs), ['71.4 percent', '58.9%']);
+  assert.ok(confidentialFigures(parseTranscript(readFileSync(DEMO_ZH, 'utf8'))).includes('百分之七十一点四'));
+});
+
+const LEAK_EN = /surger|\bdad\b|medical|famil|hospital|71\s*[.,;]\s*4|58\s*[.,;]\s*9/i;
+async function publicLayer(r) {
+  const ids = Object.fromEntries(await Promise.all(r.source.speakers.map(async (n) => [n, await generateIdentity({ name: n })])));
+  const roster = Object.fromEntries(r.source.speakers.map((n) => [n, publicIdentity(ids[n])]));
+  const { publicBlocks, seals } = chathamPlus({ items: r.items, roster, organiser: null });
+  const art = await sealArtefact({ meta: r.source.meta, publicBlocks, seals, signer: await generateIdentity({ name: 'Ember' }) });
+  const out = await openArtefact(art, null);
+  const room = await openArtefact(art, ids[r.source.speakers[0]]);
+  return { pub: JSON.stringify({ blocks: art.blocks, meta: art.meta }) + JSON.stringify(out.blocks) + r.minutesText, room: room.blocks.map((b) => `${b.topic} ${b.text}`).join('\n') };
+}
+
+for (const mode of ['mock LLM', 'deterministic (llm:null)']) {
+  test(`privacy: the private matter and the unpublished 71.4 never reach the public layer (${mode})`, async () => {
+    const llm = mode === 'mock LLM' ? createScriptedLLM(defaultMockHandler) : null; // mock alignment returns no JSON → backstop only
+    const r = await processTranscript({ lines: parseTranscript(readFileSync(DEMO, 'utf8')), title: 'KL weekly', date: '2026-12-15', lang: 'en', llm, organiserKey: 'Maya Chen' });
+    const { pub, room } = await publicLayer(r);
+    const m = pub.match(LEAK_EN);
+    assert.equal(m, null, `public layer leaks "${m?.[0]}"`);
+    assert.match(room, /71\s*[.;]\s*4/); // the room still reads the result (the offline gate writes "71; 4")
+    assert.match(room, /surgery/);
+    assert.ok(r.items.some((i) => i.topic === 'Room-only'));
+  });
+}
+
+test('privacy: Chinese demo, deterministic — no private matter or unpublished figure in public', async () => {
+  const r = await processTranscript({ lines: parseTranscript(readFileSync(DEMO_ZH, 'utf8')), title: '周会', date: '2026-12-15', lang: 'zh', llm: null, organiserKey: '陈美雅' });
+  const { pub, room } = await publicLayer(r);
+  const m = pub.match(/手术|我爸|爸爸|七十一点四|五十八点九/);
+  assert.equal(m, null, `public layer leaks "${m?.[0]}"`);
+  assert.match(room, /手术/);
+  assert.match(room, /七十一点四/);
 });
