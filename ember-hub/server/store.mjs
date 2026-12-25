@@ -44,10 +44,32 @@ export class Store {
   // 处理中的转写(只为崩溃恢复 / 重试保留;封存成功后删除)
   transcript(id) { return this.read(`meetings/${id}.transcript.json`, null); }
   saveTranscript(id, t) { this.write(`meetings/${id}.transcript.json`, t); }
-  removeTranscript(id) { this.remove(`meetings/${id}.transcript.json`); }
+  removeTranscript(id) { this.removePlain(id, 'transcript'); }
+  removeSource(id) { this.removePlain(id, 'source'); }
+  // plaintext files: also drop a temporary copy a crash may have left between write and rename; throws if a file survives
+  removePlain(id, what) {
+    const name = `meetings/${id}.${what}.json`;
+    this.remove(name);
+    for (const f of readdirSync(path.join(this.dir, 'meetings'))) if (f.startsWith(`${id}.${what}.json.`)) this.remove(`meetings/${f}`);
+    if (existsSync(this.file(name))) throw new Error('could not delete a plaintext file');
+  }
+  hasPlain(id, what) { return existsSync(this.file(`meetings/${id}.${what}.json`)); }
+  // the organiser's draft and notes: boxes encrypted to the organiser (ember/seal/box.mjs); the server cannot open them
+  draft(id) { return this.read(`meetings/${id}.draft.json`, null); }
+  saveDraft(id, box) { this.write(`meetings/${id}.draft.json`, box); }
+  notes(id) { return this.read(`meetings/${id}.notes.json`, null); }
+  saveNotes(id, box) { this.write(`meetings/${id}.notes.json`, box); }
+  removeMeeting(id) {
+    this.removeTranscript(id); this.removeSource(id);
+    for (const s of ['.draft', '.notes', '.artefact', '']) this.remove(`meetings/${id}${s}.json`);
+  }
+  /** Left-over *.tmp files of an interrupted write (they can hold a transcript). Recent ones may belong to a live process. */
+  sweepTmp(olderThanMs = 60_000) {
+    for (const f of readdirSync(path.join(this.dir, 'meetings'))) if (f.endsWith('.tmp')) { const p = path.join(this.dir, 'meetings', f); try { if (Date.now() - statSync(p).mtimeMs > olderThanMs) unlinkSync(p); } catch { /* */ } }
+  }
   artefact(id) { return this.read(`meetings/${id}.artefact.json`, null); }
   saveArtefact(id, a) { this.write(`meetings/${id}.artefact.json`, a); }
   meetingIds() {
-    return readdirSync(path.join(this.dir, 'meetings')).filter((f) => /^[\w-]+\.json$/.test(f) && !/\.(source|artefact|transcript)\.json$/.test(f)).map((f) => f.slice(0, -5));
+    return readdirSync(path.join(this.dir, 'meetings')).filter((f) => /^[\w-]+\.json$/.test(f) && !/\.(source|artefact|transcript|draft|notes)\.json$/.test(f)).map((f) => f.slice(0, -5));
   }
 }
