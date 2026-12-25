@@ -41,3 +41,30 @@ The judge is also the author of the transcripts, the gold lists and the pipeline
 ## Privacy on the same runs
 
 No participant's name in the public layer in any run, baseline or final. Held out: the baseline published the heading "Runway", "talks are under way with two investors" and "shorter working days would begin in February"; the final version still let "if one of the two investors signs before March" through, inside a decision. Both versions published the nickname of an intern who was not in the meeting (小周). Nicknames of this form are now flagged (`possible-name`), a change made after the held-out run; they are not masked.
+
+# Real meetings
+
+Everything above rests on meetings we wrote ourselves. This part uses recorded meetings from published research corpora. The data is under `.data/real-meetings/` and never committed; `real.mjs` turns it into `Name: text` files.
+
+| Corpus | Taken from | Licence |
+| --- | --- | --- |
+| ICSI Meeting Corpus (weekly meetings of research groups at ICSI, Berkeley, 2000-2002) | text: [QMSum](https://github.com/Yale-LILY/QMSum) `83d7768`; human summaries and durations: `ICSI_plus_NXT.zip`, [groups.inf.ed.ac.uk/ami/icsi](https://groups.inf.ed.ac.uk/ami/icsi/) | CC BY 4.0 (QMSum repository: MIT) |
+| AMI Meeting Corpus (scenario meetings: volunteers design a remote control) | text: QMSum; `ami_public_manual_1.6.2.zip`, [groups.inf.ed.ac.uk/ami/corpus](https://groups.inf.ed.ac.uk/ami/corpus/) | CC BY 4.0 |
+| AISHELL-4 (Mandarin, recorded in meeting rooms) | TextGrid files only, no audio: [mirror of OpenSLR 111](https://huggingface.co/datasets/shenyunhang/AISHELL-4) | CC BY-SA 4.0 ([OpenSLR 111](https://www.openslr.org/111/)) |
+
+VCSum was not used: its repository says MIT and its paper CC BY-NC-SA, and it does not say that the people in the recordings agreed.
+
+**Choice, made by id before any meeting was read** (order of `sha256('ember-real-1:' + id)`; first of each stratum; AMI meetings of at least 7,000 words only; AISHELL-4 test set only):
+
+| Set | Id | Corpus | Minutes | Speakers |
+| --- | --- | --- | --- | --- |
+| Development | Bmr018 | ICSI, Meeting Recorder group | 57 | 7 |
+| Development | Bro007 | ICSI, robustness group | 34 | 4 |
+| Development | TS3005d | AMI | 44 | 4 |
+| Development | S_R003S03C01 | AISHELL-4 | 38 | 5 |
+| Held out | Bmr011 | ICSI, Meeting Recorder group (second in its stratum) | 67 | 8 |
+| Held out | Bed012 | ICSI, language understanding group | 43 | 4 |
+| Held out | IS1003d | AMI (second in its stratum) | 35 | 4 |
+| Held out | L_R004S06C01 | AISHELL-4 (second in its stratum) | 37 | 7 |
+
+Speakers are codes in these corpora ("PhD D"). They have invented full names here, and the real first names that occur in the ICSI and AMI text are replaced consistently by the same invented first names (absent people too). To make that map, name mentions were looked at in windows of 65 characters, in the held-out meetings too. This makes masking **easier** than in life: names are spelled correctly every time and every speaker is labelled correctly; and **harder** in no way we know of. Markers such as `{disfmarker}` are removed, fillers and broken words are kept.
