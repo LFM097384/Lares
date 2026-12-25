@@ -11,9 +11,10 @@ function splitSealed(text) {
   if (last < text.length) out.push({ text: text.slice(last) });
   return out;
 }
-const KIND_ORDER = ['decision', 'todo', 'idea', 'fact'];
+export const KIND_ORDER = ['decision', 'todo', 'idea', 'fact'];
 // 系统议题名:库按会议语言存 'Room-only' / '会内事项'(存储值不变),界面按当前语言显示
 const ROOM_TOPICS = new Set(['Room-only', '会内事项']);
+export const isRoomTopic = (topic) => ROOM_TOPICS.has(topic);
 export const topicLabel = (topic) => (ROOM_TOPICS.has(topic) ? t('topic.roomOnly') : topic);
 export const kindLabel = (kind) => (t(`m.kind.${kind}`) === `m.kind.${kind}` ? kind : t(`m.kind.${kind}`));
 export function groupByTopic(v) {

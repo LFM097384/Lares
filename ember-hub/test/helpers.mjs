@@ -10,9 +10,9 @@ import * as seal from '../server/seal-adapter.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.join(HERE, '..', '..');
 
-export async function startHub({ demo = false, llm, slowMs = 0 } = {}) {
+export async function startHub({ demo = false, llm, slowMs = 0, log, flow = 'legacy' } = {}) { // flow:没指明 flow 的新会议走哪条;null = 产品的缺省值(links)
   const dataDir = mkdtempSync(path.join(os.tmpdir(), 'ember-hub-test-'));
-  const hub = await createHub({ dataDir, llm: llm || makeLLM({ mode: 'mock' }), demo, slowMs });
+  const hub = await createHub({ dataDir, llm: llm || makeLLM({ mode: 'mock' }), demo, slowMs, log, ...(flow ? { defaultFlow: flow } : {}) });
   const port = await hub.listen(0);
   return { hub, dataDir, base: `http://127.0.0.1:${port}`, close: async () => { await hub.close(); rmSync(dataDir, { recursive: true, force: true }); } };
 }

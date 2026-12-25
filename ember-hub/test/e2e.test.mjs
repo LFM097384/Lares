@@ -89,6 +89,7 @@ async function runFlow({ llm, shots, slowMs = 0, timeout = 30_000, real = false 
     await org.setInputFiles('#file', DEMO);
     await org.waitForFunction((n) => document.querySelectorAll('#speakers .spk').length === n, SPEAKERS.length);
     await org.fill('#title', 'Knowledge Lab weekly');
+    await org.selectOption('#me-seat', ''); // 组织者没有发言
     await shot(org, '03-new-meeting');
     await org.click('#process');
     await org.waitForSelector('#progress li.active', { timeout });

@@ -38,3 +38,10 @@ export async function signLogin(identity, text) {
   let s = ''; for (const b of sig) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+
+// ---------- 收在这个浏览器里的个人链接(和自己的钥匙分开放,不需要账号) ----------
+const LINK = 'link:';
+export const saveLink = (rec) => tx('readwrite', (s) => s.put({ ...rec }, LINK + rec.meetingId));
+export const loadLink = (meetingId) => tx('readonly', (s) => s.get(LINK + meetingId));
+export const removeLink = (meetingId) => tx('readwrite', (s) => s.delete(LINK + meetingId));
+export const allLinks = () => tx('readonly', (s) => s.getAll(IDBKeyRange.bound(LINK, `${LINK}\uffff`)));

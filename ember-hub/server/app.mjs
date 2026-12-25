@@ -1,7 +1,7 @@
 // ember-hub · HTTP 服务:JSON API + 静态文件。只用 node:http。
 // 信任模型:服务器只存公开身份 {id,name,encPub,sigPub} 和 Ember 的签名身份。两种会议流程(m.flow):
 //   'links'  处理完进入 review:私密 source 加密给组织者(meetings/<id>.draft.json),明文不落盘;组织者审阅后 POST /publish,每人一条链接
-//   'legacy' 旧流程(没有 flow 字段的会议也算):明文 source 留在盘上,认领座位后重新封存。新界面上线后去掉
+//   'legacy' 旧流程(没有 flow 字段的会议也算):明文 source 留在盘上,认领座位后重新封存。只为以前的会议保留,新会议缺省走 links
 // 它从不替用户解密。浏览器载入 /lib/seal/ 下的同一套库,自己用 IndexedDB 里的私钥打开封存纪要。
 import http from 'node:http';
 import path from 'node:path';
@@ -30,6 +30,19 @@ export function safeError(e) {
   return /LLM HTTP \d+/.exec(s)?.[0] || (/LLM network error/.test(s) ? 'LLM network error' : /JSON/i.test(s) ? 'LLM returned invalid JSON' : /could not delete a plaintext file/.exec(s)?.[0] || 'processing_failed');
 }
 
+/** The steps of the progress list, in order. The names follow what the pipeline really does; see stageOf(). */
+export const STEPS = ['names', 'write', 'check', 'privacy', 'recheck', 'seal'];
+/**
+ * Which step a model call belongs to, told from the opening words of its system prompt (ember/seal/minutes.mjs,
+ * from-transcript.mjs, ember/core/gate). The pipeline itself reports only its start and end; a prompt nobody recognises
+ * changes nothing on the screen. test/progress.test.mjs fails when the prompts and these patterns drift apart.
+ */
+export const stageOf = (system) => (/^You write the minutes of a meeting/.test(system) ? 'write'
+  : /^You (?:check that the minutes of a meeting are complete|are the strictest reader of the minutes|get the numbered transcript LINES of a meeting)/.test(system) ? 'check'
+    : /^You (?:are a red-team re-identification analyst|prepare sealed meeting minutes)/.test(system) ? 'privacy'
+      : /^You audit meeting minutes/.test(system) ? 'recheck' : null);
+const watched = (gate, onStage) => gate && { ...gate, chat: (messages, opts) => { const s = stageOf(String(messages?.[0]?.content ?? '')); if (s) onStage(s); return gate.chat(messages, opts); } };
+
 export async function verifyLogin(sigPub, challenge, signatureB64u) {
   try {
     const key = await webcrypto.subtle.importKey('jwk', sigPub, { name: 'Ed25519' }, false, ['verify']);
@@ -42,7 +55,7 @@ const validPub = (p) => p && typeof p.id === 'string' && /^[\w-]{4,128}$/.test(p
 const pubOf = (u) => u && { id: u.id, name: u.name, encPub: u.encPub, sigPub: u.sigPub };
 
 // slowMs:每步之间人为停顿(只给测试截进度图用)
-export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0, defaultFlow = 'legacy' } = {}) {
+export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0, defaultFlow = 'links' } = {}) {
   const store = new Store(dataDir);
   // Ember 自己的签名身份(封存纪要由它签名)
   let ember = store.read('ember-identity.json', null);
@@ -158,16 +171,21 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   }
 
   async function processMeeting(m, lines, organiserLabel) {
-    const step = (name, state) => { const s = m.steps.find((x) => x.name === name); if (s) s.state = state; store.saveMeeting(m); emit(m); };
+    // forward only: calls of one step overlap with the next one, and going back would look like a fault
+    const reach = (name) => {
+      const i = m.steps.findIndex((s) => s.name === name), now = m.steps.findIndex((s) => s.state === 'active');
+      if (i < 0 || (now >= 0 && i <= now)) return;
+      m.steps.forEach((s, k) => { s.state = k < i ? 'done' : k === i ? 'active' : 'pending'; });
+      store.saveMeeting(m); emit(m);
+    };
     const pause = () => slowMs && new Promise((r) => setTimeout(r, slowMs));
     try {
-      step('parse', 'done');
-      step('dename', 'active');
+      reach('names');
       await pause();
-      const onProgress = (p) => { if (p === 'minutes') { step('dename', 'done'); step('minutes', 'active'); } };
-      const out = await seal.processTranscript({ lines, title: m.title, date: m.date, lang: m.lang === 'auto' ? null : m.lang, llm: llm.gate, organiserKey: organiserLabel || null, onProgress, review: isLinks(m) });
-      step('dename', 'done'); step('minutes', 'active'); await pause();
-      step('minutes', 'done'); step('seal', 'active'); await pause();
+      const onProgress = (p) => { if (p === 'minutes') reach('write'); };
+      const out = await seal.processTranscript({ lines, title: m.title, date: m.date, lang: m.lang === 'auto' ? null : m.lang, llm: watched(llm.gate, reach), organiserKey: organiserLabel || null, onProgress, review: isLinks(m) });
+      await pause();
+      reach('seal'); await pause();
       const source = { ...out.source, meta: { ...(out.source.meta || {}), meetingId: m.id, title: m.title, date: m.date } };
       if (isLinks(m)) {
         // order matters for a crash: encrypted draft, then the status, then the plaintext goes
@@ -183,7 +201,8 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
         m.error = null;
       }
       store.removeTranscript(m.id); // only kept for crash recovery / retry
-      step('seal', 'done');
+      for (const s of m.steps) s.state = 'done';
+      store.saveMeeting(m); emit(m);
       log(`meeting ${m.id} ${isLinks(m) ? 'ready for review' : 'sealed'}`);
     } catch (e) {
       m.status = 'error';
@@ -199,7 +218,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     const t = store.transcript(m.id);
     if (!t?.lines?.length) return false;
     m.status = 'processing'; m.error = null;
-    m.steps = ['parse', 'dename', 'minutes', 'seal'].map((name) => ({ name, state: 'pending' }));
+    m.steps = STEPS.map((name) => ({ name, state: 'pending' }));
     store.saveMeeting(m); emit(m);
     setImmediate(() => processMeeting(m, t.lines, t.organiserLabel || null));
     return true;
@@ -398,7 +417,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
         id: tok(links ? 18 : 9), flow, title, date, lang, ownerId: user.id, status: 'processing', createdAt: new Date().toISOString(), seatToken: links ? null : tok(), shareToken: null,
         ...(links ? { speakerCount: parsed.speakers.length } : {}), // links flow: no speaker label is ever stored in the clear
         speakers: links ? [] : parsed.speakers.map((label) => ({ label, token: tok(), claimedBy: label === me ? user.id : null })), attendees: [],
-        steps: ['parse', 'dename', 'minutes', 'seal'].map((name) => ({ name, state: 'pending' })), format: parsed.format,
+        steps: STEPS.map((name) => ({ name, state: 'pending' })), format: parsed.format,
       };
       store.saveMeeting(m);
       const lines = parsed.lines.map(({ speaker, text, t }) => ({ speaker, text, t }));
@@ -421,16 +440,25 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
           return send(res, 200, { ok: true });
         });
       }
+      if (!sub && method === 'PATCH' && isOwner) { // the title is public: the review must be able to take a name out of it
+        const title = String((await body(req)).title || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!title) return fail(res, 400, 'bad_title');
+        m.title = title; store.saveMeeting(m);
+        return send(res, 200, meetingDetail(m, user, origin));
+      }
       if (sub === '/draft' && method === 'GET' && isOwner) {
         const box = isLinks(m) && store.draft(m.id);
-        return box ? send(res, 200, { box, notes: store.notes(m.id), status: m.status, revision: m.revision || 0 }) : fail(res, 409, 'no_draft');
+        return box ? send(res, 200, { box, notes: store.notes(m.id), notesRev: m.notesRev || 0, status: m.status, revision: m.revision || 0 }) : fail(res, 409, 'no_draft');
       }
       if (sub === '/notes' && method === 'PUT' && isOwner) { // opaque to the server: the organiser's browser encrypts it to itself
-        const { box } = await body(req, MAX_PUBLISH);
+        const { box, base } = await body(req, MAX_PUBLISH);
         if (!isLinks(m)) return fail(res, 409, 'no_draft');
         if (!seal.isBox(box)) return fail(res, 400, 'bad_box');
+        // the notes hold the link keys: a second window with an older copy must not overwrite them
+        if (base !== undefined && base !== (m.notesRev || 0)) return fail(res, 409, 'notes_changed');
         store.saveNotes(m.id, box);
-        return send(res, 200, { ok: true });
+        m.notesRev = (m.notesRev || 0) + 1; store.saveMeeting(m);
+        return send(res, 200, { ok: true, notesRev: m.notesRev });
       }
       if (sub === '/publish' && method === 'POST' && isOwner) {
         const b = await body(req, MAX_PUBLISH);

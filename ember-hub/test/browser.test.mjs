@@ -96,8 +96,8 @@ test('browser: no null text, first-run demo meeting, Retry, localized Room-only,
     // 「其中哪一位是你」列得出每位发言人
     await p.fill('#transcript', 'New User: Morning.\nTomas Berg: Hello.');
     await p.waitForSelector('#speakers');
-    assert.deepEqual(await p.$$eval('#me option', (o) => o.map((x) => x.value)), ['', 'New User', 'Tomas Berg']);
-    assert.equal(await p.inputValue('#me'), 'New User');
+    assert.deepEqual(await p.$$eval('#me-seat option', (o) => o.map((x) => x.value)), ['?', '', 'New User', 'Tomas Berg']);
+    assert.equal(await p.inputValue('#me-seat'), 'New User');
     assert.deepEqual(errors, [], 'no page errors');
   } finally { await browser.close(); await h.close(); }
 });
@@ -184,11 +184,10 @@ test('landing page: real in-browser decryption, clean outsider DOM, no layout sh
     for (const lang of ['zh', 'en']) await checkLanding(browser, h.base + '/', lang);
     const reqs = await checkLanding(browser, h.base + '/', 'en', { reducedMotion: 'reduce' });
     assert.ok(reqs.every((u) => u.startsWith(h.base)), 'no external requests');
-    // 两个入口:没有钥匙时先生成钥匙,然后接着去原来要去的地方
+    // 样例入口:不问名字,钥匙悄悄做好,直接开始
     const p = await browser.newPage(); p.setDefaultTimeout(20_000);
     await p.goto(h.base + '/'); await p.click('#sample');
-    await p.fill('#name', 'Stranger'); await p.click('#create'); await p.click('#continue');
-    await p.waitForSelector('#minutes');
+    await p.waitForURL(/\/m\//); await p.waitForSelector('#minutes, #review');
     assert.match(p.url(), /\/m\//);
   } finally { await browser.close(); await h.close(); }
 });

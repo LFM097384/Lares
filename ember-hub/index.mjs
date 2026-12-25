@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Ember Hub · 封存纪要的本地网页。  node ember-hub/index.mjs  → http://localhost:4180
 // env:EMBER_HUB_PORT(缺省 4180) EMBER_HUB_DATA(缺省 <repo>/.data/ember-hub) EMBER_HUB_LLM=mock(不调 DeepSeek)
-//      EMBER_HUB_FLOW=links(没指明 flow 的新会议走「审阅 + 个人链接」;缺省 legacy,等新界面上线再切)
+//      EMBER_HUB_FLOW=legacy(新会议走旧的「认领座位」流程;缺省 links:审阅 + 个人链接)
 //      EMBER_HUB_DEMO=1(允许「以演示用户登录」) EMBER_HUB_NO_OPEN=1(不自动打开浏览器)
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -15,7 +15,7 @@ export const DATA_DIR = process.env.EMBER_HUB_DATA || path.join(HERE, '..', '.da
 const cfg = loadDeepSeekEnv(path.join(DATA_DIR, 'deepseek.env'));
 const llm = makeLLM({ mode: process.env.EMBER_HUB_LLM, cfg });
 const demo = process.env.EMBER_HUB_DEMO === '1';
-const hub = await createHub({ dataDir: DATA_DIR, llm, demo, defaultFlow: process.env.EMBER_HUB_FLOW === 'links' ? 'links' : 'legacy', log: (s) => console.log(`[ember-hub] ${s}`) });
+const hub = await createHub({ dataDir: DATA_DIR, llm, demo, defaultFlow: process.env.EMBER_HUB_FLOW === 'legacy' ? 'legacy' : 'links', log: (s) => console.log(`[ember-hub] ${s}`) });
 const port = await hub.listen(Number(process.env.EMBER_HUB_PORT ?? 4180), process.env.EMBER_HUB_HOST || '127.0.0.1');
 const url = `http://localhost:${port}`;
 console.log(`[ember-hub] ${url}  (llm: ${llm.mode}${llm.mode === 'deepseek' ? ' ' + cfg.model : ''}${demo ? ', demo logins on' : ''})`);

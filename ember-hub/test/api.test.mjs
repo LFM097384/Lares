@@ -78,7 +78,7 @@ test('meetings: create, progress, organiser view, claim + reseal, outsider, publ
 
     const m = await waitReady(org, id);
     assert.equal(m.status, 'ready', m.error);
-    assert.deepEqual(m.steps.map((s) => s.state), ['done', 'done', 'done', 'done']);
+    assert.deepEqual(m.steps.map((s) => s.state), Array(6).fill('done'));
     assert.equal(m.claims.length, names.length);
     assert.ok(m.claims.every((c) => c.url.includes('/claim/')));
     // raw transcript is not kept

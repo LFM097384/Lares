@@ -3,79 +3,18 @@ import { t, getLang, setLang } from './i18n.js';
 import * as ks from './keystore.js';
 import { h, esc } from './dom.js';
 import { mountSprite, sealMark, stampMark, openMark, lineIcon } from './marks.js';
-import { renderMinutes, partsOf, groupByTopic, topicLabel, kindLabel } from './minutes.js';
+import { renderMinutes } from './minutes.js';
 import { landing } from './landing.js';
+import { S, view, sealIdentity, sealArtefact, api, copy, avatar, fmtDate, roleBadge, statusBadge, errorBanner, backLink, useIdentity, ensureSession, ensureKey, myName, backupIdentity, hasBackup, SILENT_NAME } from './core.js';
+import { openBoth, readingSheet, exportList, legend, viewToText } from './reading.js';
+import { screenReview, deleteButton } from './review.js';
+import { screenShare, pendingChanges } from './share.js';
+import { screenPersonal, openSaved } from './personal.js';
 
-const sealIdentity = await import('/lib/seal/identity.mjs');
-const sealArtefact = await import('/lib/seal/artefact.mjs');
-
-const S = { identity: null, user: null, config: null, fp: '', opened: new Map(), chat: [] };
-const view = document.getElementById('view');
 mountSprite();
 setLang(getLang());
 
-// ---------- 小工具 ----------
-function toast(msg) { const el = h('div', { class: 'toast', role: 'status' }, msg); document.body.append(el); setTimeout(() => el.remove(), 1800); }
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); } catch { const ta = h('textarea', {}, text); document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
-  toast(t('m.copied'));
-}
-function download(name, obj) {
-  const url = URL.createObjectURL(new Blob([typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2)], { type: 'application/json' }));
-  const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, code: data.error });
-  return data;
-}
-const initials = (n) => (String(n || '?').trim().match(/^[\u4e00-\u9fff]/) ? String(n).trim().slice(-1) : String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
-const avatar = (name) => h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(name));
-const fmtDate = (d) => { try { return new Date(d + 'T12:00:00').toLocaleDateString(getLang() === 'zh' ? 'zh-CN' : 'en-GB', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }); } catch { return d; } };
-function roleBadge(m) {
-  const out = [];
-  if (m.organiser || m.role === 'organiser') out.push(h('span', { class: 'badge organiser' }, t('role.organiser')));
-  if (m.label) out.push(h('span', { class: 'badge speaker' }, t('role.speakerAs', { label: m.label })));
-  if (!out.length) out.push(h('span', { class: `badge ${m.role}` }, t(`role.${m.role}`)));
-  return out;
-}
-function statusBadge(s) {
-  const cls = s === 'ready' ? 'ok' : s === 'error' ? 'err' : '';
-  return h('span', { class: `badge ${cls}` }, h('span', { class: `dot ${s === 'processing' ? 'pulse' : ''}` }), t(`status.${s}`));
-}
-
-// ---------- 身份与会话 ----------
-async function login(identity) {
-  const { challenge, prefix } = await api('/api/auth/challenge');
-  const signature = await ks.signLogin(identity, prefix + challenge);
-  try { return (await api('/api/auth/login', { method: 'POST', body: { id: identity.id, challenge, signature } })).user; }
-  catch (e) {
-    if (e.status !== 404) throw e;
-    const c2 = await api('/api/auth/challenge');
-    const sig2 = await ks.signLogin(identity, c2.prefix + c2.challenge);
-    return (await api('/api/auth/register', { method: 'POST', body: { identity: sealIdentity.publicIdentity(identity), challenge: c2.challenge, signature: sig2 } })).user;
-  }
-}
-async function useIdentity(identity) {
-  await ks.saveIdentity(identity);
-  S.identity = identity; S.opened.clear(); S.chat = [];
-  S.user = await login(identity);
-  S.fp = await ks.fingerprint(identity);
-  renderTop();
-}
-async function ensureSession() {
-  if (S.user) return true;
-  S.identity = S.identity || (await ks.loadIdentity().catch(() => null)) || null;
-  if (!S.identity) return false;
-  S.fp = await ks.fingerprint(S.identity);
-  try {
-    const me = await api('/api/me');
-    if (me.user.id === S.identity.id) { S.user = me.user; return true; }
-  } catch { /* 需要登录 */ }
-  try { S.user = await login(S.identity); return true; } catch (e) { console.warn(e); return false; }
-}
-
+// ---------- 钥匙 ----------
 function identityForm({ name = '', onDone, compact = false } = {}) {
   const input = h('input', { class: 'input', id: 'name', placeholder: t('welcome.namePh'), value: name, maxlength: 60, autocomplete: 'name' });
   const btn = h('button', { class: 'btn primary lg', id: 'create' }, t('welcome.create'));
@@ -92,26 +31,24 @@ function identityForm({ name = '', onDone, compact = false } = {}) {
     try { const id = JSON.parse(await fileIn.files[0].text()); if (!ks.isIdentity(id)) throw new Error('bad'); await useIdentity(id); onDone?.(id, false); }
     catch { err.textContent = t('welcome.restoreBad'); }
   };
-  return h('div', { class: 'stack' },
-    h('div', {}, h('label', { class: 'field', for: 'name' }, t('welcome.name')), input),
-    h('div', { class: 'row' }, btn, h('span', { class: 'muted small' }, t('welcome.or')), h('button', { class: 'btn ghost', id: 'restore', type: 'button', onclick: () => fileIn.click() }, t('welcome.restore')), fileIn),
-    compact ? null : h('p', { class: 'small muted' }, t('welcome.keysNote')), err);
+  const make = h('div', { class: 'stack' }, h('div', {}, h('label', { class: 'field', for: 'name' }, t('welcome.name')), input), btn);
+  const back = h('button', { class: compact ? 'btn ghost' : 'btn primary lg', id: 'restore', type: 'button', onclick: () => fileIn.click() }, t('welcome.restore'));
+  return h('div', { class: 'stack' }, compact ? [make, back] : [back, h('p', { class: 'muted small' }, t('welcome.or')), make], fileIn, err);
 }
-function backupIdentity() { download(`ember-key-${S.identity.name.replace(/[^\p{L}\p{N}]+/gu, '-')}.json`, S.identity); }
 
 // ---------- 顶栏 ----------
 function renderTop() {
   const top = document.getElementById('top');
   const path = location.pathname;
-  const nav = S.user ? h('nav', { class: 'nav', 'aria-label': t('nav.main') },
+  const nav = S.user || S.saved ? h('nav', { class: 'nav', 'aria-label': t('nav.main') },
     [['/library', 'nav.library'], ['/new', 'nav.new'], ['/ask', 'nav.ask']].map(([p, k]) => h('a', { href: p, 'data-link': '', class: path.startsWith(p) || (p === '/library' && (path === '/' || path.startsWith('/m/'))) ? 'on' : '', 'aria-current': path === p ? 'page' : null }, t(k)))) : null;
-  const idChip = S.user ? h('button', { class: 'chip-id', title: t('id.fingerprint'), onclick: () => idMenu() }, avatar(S.user.name), h('span', {}, S.user.name), h('span', { class: 'fp' }, S.fp.slice(0, 9))) : null;
+  const idChip = S.user ? h('button', { class: 'chip-id', title: t('id.fingerprint'), id: 'me', onclick: () => idMenu() }, S.user.name === SILENT_NAME ? sealMark('key-face') : avatar(S.user.name), h('span', {}, myName())) : null;
   // replaceChildren(null) would insert the literal text "null": drop the absent pieces first
   top.replaceChildren(...[
     h('a', { class: 'brand', href: '/', 'data-link': '' }, sealMark(), h('span', {}, t('app.name')), h('small', {}, t('app.tagline'))),
     nav, h('div', { class: 'spacer' }),
     h('div', { class: 'tools' },
-      !S.user && path !== '/welcome' ? h('a', { class: 'btn ghost sm', id: 'signin', href: '/welcome', 'data-link': '' }, t('nav.signin')) : null,
+      !S.user && !/^\/(?:welcome$|v\/|p\/)/.test(path) ? h('a', { class: 'btn ghost sm', id: 'signin', href: '/welcome', 'data-link': '' }, t('nav.signin')) : null,
       h('button', { class: 'btn ghost sm', id: 'lang', type: 'button', lang: getLang() === 'zh' ? 'en' : 'zh-CN', onclick: async () => { setLang(getLang() === 'zh' ? 'en' : 'zh'); await route(); document.getElementById('lang')?.focus(); } }, t('nav.lang')),
       h('button', { class: 'icon-btn', title: t('nav.theme'), 'aria-label': t('nav.theme'), onclick: () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('eh.theme', d.dataset.theme); } }, lineIcon('theme')),
       idChip)].filter(Boolean));
@@ -119,25 +56,34 @@ function renderTop() {
   document.getElementById('skip').textContent = t('nav.skip');
 }
 function idMenu() {
-  const dlg = h('dialog', { class: 'id-dlg', 'aria-label': t('id.fingerprint') },
-    h('div', { class: 'row' }, avatar(S.user.name), h('b', {}, S.user.name)),
-    h('h2', { class: 'label' }, t('id.fingerprint')), h('div', { class: 'fp-big' }, S.fp),
-    h('p', { class: 'small muted' }, t('welcome.backupNote')),
-    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: backupIdentity }, t('id.backup')),
-      h('button', { class: 'btn ghost', onclick: async () => { await api('/api/auth/logout', { method: 'POST' }); S.user = null; dlg.close(); go('/welcome'); } }, t('nav.logout')),
-      h('div', { class: 'spacer' }), h('button', { class: 'btn ghost', onclick: () => dlg.close() }, t('common.close'))));
+  const fileIn = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden' }), err = h('p', { class: 'small err-text', role: 'alert' });
+  fileIn.onchange = async () => {
+    try { const id = JSON.parse(await fileIn.files[0].text()); if (!ks.isIdentity(id)) throw new Error('bad'); if (id.id !== S.identity.id && !hasBackup() && !confirm(t('id.swapConfirm'))) return; await useIdentity(id); dlg.close(); go('/library'); }
+    catch { err.textContent = t('welcome.restoreBad'); }
+  };
+  const dlg = h('dialog', { class: 'id-dlg', 'aria-label': t('id.mine') },
+    h('h2', {}, myName()), h('p', {}, t('id.what')), h('p', { class: 'small muted' }, t('welcome.backupNote')),
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', id: 'id-backup', onclick: backupIdentity }, t('id.backup')), h('button', { class: 'btn', type: 'button', id: 'id-restore', onclick: () => fileIn.click() }, t('id.swap')), fileIn), err,
+    h('p', { class: 'small muted' }, t('id.fingerprint'), ' ', h('span', { class: 'fp' }, S.fp)),
+    h('div', { class: 'row' }, h('button', { class: 'link small', type: 'button', id: 'id-remove', onclick: async () => { if (!confirm(t(hasBackup() ? 'id.removeConfirm' : 'id.removeConfirmNoBackup'))) return; await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); await ks.clearIdentity(); S.user = S.identity = null; S.opened.clear(); S.chat = []; dlg.close(); go('/'); } }, t('id.remove')),
+      h('div', { class: 'spacer' }), h('button', { class: 'btn ghost', type: 'button', onclick: () => dlg.close() }, t('common.close'))));
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg); dlg.showModal();
 }
+document.addEventListener('eh:signed-in', renderTop);
+document.addEventListener('eh:saved', async () => { await countSaved(); renderTop(); });
+const countSaved = async () => { S.saved = (await ks.allLinks().catch(() => [])).length; };
 
 // ---------- 路由 ----------
-function go(path) { history.pushState({}, '', path); route(); }
+function go(path, hash = '') { history.pushState({}, '', path + hash); route(); scrollTo(0, 0); }
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-link]');
   if (a && !e.metaKey && !e.ctrlKey && a.origin === location.origin) { e.preventDefault(); go(a.pathname); }
 });
 let shownPath = '';
 addEventListener('popstate', () => { if (location.pathname !== shownPath) route(); }); // 页内锚点也会触发 popstate,不必重画
+// 在同一个标签页里粘贴另一条个人链接:地址只有 # 后面变了,浏览器不会重新载入
+addEventListener('hashchange', () => { if (/^\/v\//.test(location.pathname) && /[#&]k=/.test(location.hash)) route(); });
 let routeSeq = 0;
 async function route() {
   const seq = ++routeSeq;
@@ -145,22 +91,23 @@ async function route() {
   document.title = t('l.title');
   let m;
   S.config ||= await api('/api/config').catch(() => ({}));
-  if ((m = /^\/p\/([\w-]+)$/.exec(p))) { await ensureSession(); renderTop(); return screenPublic(m[1]); }
+  document.querySelectorAll('.composer, .selbar, dialog').forEach((x) => { if (!view.contains(x)) x.remove(); });
   if ((m = /^\/demo\/([\w-]+)$/.exec(p))) return screenDemo(m[1]);
   const ok = await ensureSession();
+  await countSaved();
   if (seq !== routeSeq) return;
   renderTop();
   view.replaceChildren();
+  if ((m = /^\/v\/([\w-]+)\/?$/.exec(p))) return screenPersonal(m[1], { go });
+  if ((m = /^\/p\/([\w-]+)$/.exec(p))) return screenPublic(m[1]);
   if ((m = /^\/claim\/([\w-]+)$/.exec(p))) return screenClaim(m[1]);
   if ((m = /^\/seat\/([\w-]+)$/.exec(p))) return screenSeat(m[1]);
-  if (p === '/about' || (p === '/' && !ok)) return screenLanding();
-  if (!ok) { if (p !== '/welcome') sessionStorage.setItem('eh.return', p); return screenWelcome(); }
+  if (p === '/about' || (p === '/' && !ok && !S.saved)) return screenLanding();
   if (p === '/welcome') return screenWelcome();
-  if (p === '/sample') return startSample();
-  if (p === '/' || p === '/library') return screenLibrary();
   if (p === '/new') return screenNew();
-  if (p === '/ask') return screenAsk();
-  if ((m = /^\/m\/([\w-]+)$/.exec(p))) return screenMeeting(m[1]);
+  if (p === '/sample') return startSample();
+  if (p === '/ask') return ok ? screenAsk() : screenAskLocked();
+  if ((m = /^\/m\/([\w-]+)(?:\/(edit|share))?$/.exec(p))) { if (!ok) { sessionStorage.setItem('eh.return', p); return screenWelcome(); } return screenMeeting(m[1], m[2]); }
   return screenLibrary();
 }
 
@@ -173,6 +120,7 @@ function screenLanding() {
 async function startSample() {
   view.replaceChildren(h('p', { class: 'muted' }, t('lib.sampling')));
   try {
+    await ensureKey();
     const m = await api('/api/meetings/sample', { method: 'POST', body: { lang: getLang() } });
     history.replaceState({}, '', `/m/${m.id}`); shownPath = location.pathname;
     screenMeeting(m.id);
@@ -213,15 +161,19 @@ async function screenDemo(slug) {
 // ---------- 2. 书架 ----------
 async function screenLibrary() {
   view.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
-  const { meetings, publicShares } = await api('/api/meetings');
+  const [{ meetings, publicShares }, saved] = [S.user ? await api('/api/meetings') : { meetings: [], publicShares: [] }, await ks.allLinks().catch(() => [])];
   const card = (m) => h('li', {}, h('a', { class: 'entry', href: `/m/${m.id}`, 'data-link': '', 'data-meeting': m.id },
     h('span', { class: 'd' }, fmtDate(m.date)),
     h('span', { class: 't' }, m.title),
     h('span', { class: 'foot' }, roleBadge(m), m.organiser && m.flow !== 'links' ? h('span', { class: 'muted small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null),
     statusBadge(m.status)));
+  const own = meetings.length || S.user || !saved.length;
   view.replaceChildren(h('div', {},
-    h('div', { class: 'section-h first' }, h('h1', {}, t('lib.title')), h('a', { class: 'btn primary', href: '/new', 'data-link': '' }, t('lib.new'))),
-    meetings.length ? h('ul', { class: 'ledger', id: 'meetings' }, meetings.map(card)) : h('div', { class: 'empty' }, sealMark('big'), h('p', { class: 'empty-t' }, t('lib.empty')), h('div', { class: 'row' }, h('a', { class: 'btn', id: 'try-sample', href: '/sample', 'data-link': '' }, t('lib.sample'))), h('p', { class: 'small muted' }, t('lib.sampleNote'))),
+    h('div', { class: 'section-h first' }, h('h1', {}, t('lib.title')), h('a', { class: `btn ${own ? 'primary' : ''}`, href: '/new', 'data-link': '' }, t('lib.new'))),
+    meetings.length ? h('ul', { class: 'ledger', id: 'meetings' }, meetings.map(card)) : !saved.length ? h('div', { class: 'empty' }, sealMark('big'), h('p', { class: 'empty-t' }, t('lib.empty')), h('div', { class: 'row' }, h('a', { class: 'btn', id: 'try-sample', href: '/sample', 'data-link': '' }, t('lib.sample'))), h('p', { class: 'small muted' }, t('lib.sampleNote'))) : null,
+    saved.length ? [meetings.length ? h('div', { class: 'section-h' }, h('h2', {}, t('lib.saved')), h('span', { class: 'small muted' }, t('lib.savedNote'))) : h('p', { class: 'muted' }, t('lib.savedNote')),
+      h('ul', { class: 'ledger', id: 'saved-links' }, saved.sort((a, b) => String(b.date).localeCompare(String(a.date))).map((r) => h('li', {}, h('a', { class: 'entry', href: `/v/${r.meetingId}`, 'data-link': '' },
+        h('span', { class: 'd' }, fmtDate(r.date)), h('span', { class: 't' }, r.title), h('span', { class: 'foot' }, h('span', { class: 'badge' }, t('lib.yourLink')))))))] : null,
     publicShares.length ? [h('div', { class: 'section-h' }, h('h2', {}, t('lib.public')), h('span', { class: 'small muted' }, t('lib.publicNote'))),
       h('ul', { class: 'ledger', id: 'shares' }, publicShares.map((s) => h('li', {}, h('a', { class: 'entry', href: `/p/${s.token}`, 'data-link': '' },
         h('span', { class: 'd' }, fmtDate(s.date)), h('span', { class: 't' }, s.title), h('span', { class: 'foot' }, h('span', { class: 'badge' }, t('role.outsider')))))))] : null));
@@ -234,7 +186,7 @@ function progressList(steps, id = '') {
     const k = `${id}:${s.name}`;
     if (s.state === 'active' && !stepStart.has(k)) stepStart.set(k, Date.now());
     return h('li', { class: s.state, 'data-step': s.name }, h('span', { class: 'ic' }, s.state === 'done' ? lineIcon('check') : s.state === 'error' ? '!' : ''),
-      h('div', { style: 'flex:1' }, t(`step.${s.name}`), s.state === 'active' ? h('div', { class: 'small muted', style: 'font-weight:400' }, t(`step.hint.${s.name}`)) : null),
+      h('div', { style: 'flex:1' }, t(`step.${s.name}`), s.state === 'active' && t(`step.hint.${s.name}`) !== `step.hint.${s.name}` ? h('div', { class: 'small muted' }, t(`step.hint.${s.name}`)) : null),
       s.state === 'active' ? h('span', { class: 'small muted elapsed', 'data-since': stepStart.get(k) }, '0s') : null);
   }));
 }
@@ -249,55 +201,68 @@ function watchProgress(id, box, onReady, canRetry = false) {
   es.onmessage = (ev) => {
     const p = JSON.parse(ev.data);
     box.replaceChildren(progressList(p.steps, id), p.status === 'error' ? failBanner(id, p.error, canRetry) : h('p', { class: 'small muted', style: 'margin:12px 0 0' }, t('step.note')));
-    if (p.status !== 'processing') { es.close(); clearInterval(tick); if (p.status === 'ready') onReady(); }
+    if (p.status !== 'processing') { es.close(); clearInterval(tick); if (p.status === 'ready' || p.status === 'review') onReady(); }
   };
   return es;
 }
 function screenNew() {
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  const title = h('input', { class: 'input', id: 'title', placeholder: t('new.mtitlePh') });
+  const title = h('input', { class: 'input', id: 'title', placeholder: t('new.mtitlePh'), maxlength: 120 });
   const date = h('input', { class: 'input', id: 'date', type: 'date', value: today });
   const lang = h('select', { class: 'input', id: 'mlang' }, h('option', { value: 'auto' }, t('new.langAuto')), h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English'));
-  const ta = h('textarea', { class: 'input', id: 'transcript', placeholder: t('new.paste'), 'aria-label': t('new.paste'), spellcheck: 'false' });
+  const ta = h('textarea', { class: 'input', id: 'transcript', placeholder: t('new.pastePh'), 'aria-label': t('new.paste'), spellcheck: 'false' });
   const fileIn = h('input', { type: 'file', accept: '.vtt,.srt,.txt,text/*', class: 'hidden', id: 'file' });
-  const drop = h('div', { class: 'drop', id: 'drop' }, t('new.drop'), ' ', h('button', { class: 'link', type: 'button', onclick: () => fileIn.click() }, t('new.pick')), h('div', { class: 'small muted', id: 'fname' }));
-  const detect = h('div', { id: 'detect' });
-  const me = h('select', { class: 'input', id: 'me' });
-  const go_ = h('button', { class: 'btn primary lg', id: 'process' }, t('new.go'));
+  const fname = h('div', { class: 'small', id: 'fname' });
+  const drop = h('div', { class: 'drop', id: 'drop' }, h('p', { class: 'drop-t' }, t('new.drop')), h('button', { class: 'btn', type: 'button', id: 'pick', onclick: () => fileIn.click() }, t('new.pick')), fname);
+  const detect = h('div', { id: 'detect', 'aria-live': 'polite' });
+  const me = h('select', { class: 'input', id: 'me-seat' });
+  const go_ = h('button', { class: 'btn primary lg', id: 'process', type: 'button' }, t('new.go'));
   const err = h('div', { class: 'small err-text', role: 'alert' });
-  let timer, speakers = [];
-  const loadFile = async (f) => { ta.value = await f.text(); drop.querySelector('#fname').textContent = f.name; if (!title.value) title.value = f.name.replace(/\.(vtt|srt|txt)$/i, '').replace(/[_-]+/g, ' '); preview(); };
+  const rest = h('div', { class: 'stack', id: 'new-rest', hidden: true });
+  let timer, speakers = [], seq = 0, touched = false, chose = false;
+  title.oninput = () => { touched = true; };
+  me.onchange = () => { chose = true; };
+  const loadFile = async (f) => { ta.value = await f.text(); fname.textContent = f.name; if (!touched) title.value = f.name.replace(/\.(vtt|srt|txt)$/i, '').replace(/\.(zh|en)$/i, '').replace(/[_-]+/g, ' ').trim(); preview(); };
   fileIn.onchange = () => fileIn.files[0] && loadFile(fileIn.files[0]);
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) loadFile(f); };
   async function preview() {
-    if (!ta.value.trim()) { detect.replaceChildren(); speakers = []; return; }
-    const r = await api('/api/parse', { method: 'POST', body: { transcript: ta.value } });
-    speakers = r.speakers;
-    me.replaceChildren(h('option', { value: '' }, t('new.meNone')), ...speakers.map((s) => h('option', { value: s.label }, s.label)));
-    const mine = speakers.find((s) => s.label === S.user.name); if (mine) me.value = mine.label;
-    detect.replaceChildren(h('div', { class: 'sunk' },
-      h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', {}, t('new.detected', { n: speakers.length })), h('span', { class: 'small muted' }, t('new.format', { f: r.format.toUpperCase() }), ' · ', t('new.lines', { n: r.lines }))),
-      speakers.length ? h('div', { class: 'speakers', id: 'speakers' }, speakers.map((s) => h('span', { class: 'spk', 'data-label': s.label }, avatar(s.label), s.label, h('span', { class: 'n' }, s.lines)))) : h('div', { class: 'small', style: 'color:var(--err)' }, t('new.noSpeakers')),
-      speakers.length ? h('div', { style: 'margin-top:12px;max-width:320px' }, h('label', { class: 'field', for: 'me' }, t('new.me')), me) : null));
+    const my = ++seq; err.textContent = '';
+    if (!ta.value.trim()) { rest.hidden = true; speakers = []; return; }
+    let r;
+    try { await ensureKey(); r = await api('/api/parse', { method: 'POST', body: { transcript: ta.value } }); } catch (e) { if (my === seq) { rest.hidden = false; detect.replaceChildren(errorBanner(e)); } return; }
+    if (my !== seq) return;
+    speakers = r.speakers.filter((s) => s.label !== 'Unknown');
+    const heading = /^\uFEFF?\s*#\s+(.{2,80})$/m.exec(ta.value.slice(0, 400))?.[1]; // 纯文本第一行的「# 标题」
+    if (!touched && heading) title.value = heading.trim();
+    const was = chose ? me.value : null;
+    me.replaceChildren(h('option', { value: '?', disabled: true, selected: true, hidden: true }, t('new.mePick')), h('option', { value: '' }, t('new.meNone')), ...speakers.map((s) => h('option', { value: s.label }, s.label)));
+    const mine = speakers.find((s) => s.label === was) || speakers.find((s) => s.label === S.user.name); if (mine) me.value = mine.label; else if (was === '') me.value = '';
+    detect.replaceChildren(h('div', { class: 'sunk' }, speakers.length ? [h('b', {}, t('new.detected', { n: speakers.length })),
+      h('div', { class: 'speakers', id: 'speakers' }, speakers.map((s) => h('span', { class: 'spk', 'data-label': s.label }, avatar(s.label), s.label, h('span', { class: 'n' }, t('new.lines', { n: s.lines })))))] : h('div', { class: 'small err-text' }, t('new.noSpeakers'))));
+    rest.hidden = false; ta.classList.add('filled');
   }
   ta.oninput = () => { clearTimeout(timer); timer = setTimeout(preview, 350); };
   go_.onclick = async () => {
     err.textContent = '';
     if (!ta.value.trim()) { err.textContent = t('new.needText'); return; }
+    if (!title.value.trim()) { err.textContent = t('new.needTitle'); title.focus(); return; }
+    if (speakers.length && me.value === '?') { err.textContent = t('new.needMe'); me.focus(); return; }
     go_.disabled = true;
     try {
-      const m = await api('/api/meetings', { method: 'POST', body: { title: title.value, date: date.value, lang: lang.value, transcript: ta.value, myLabel: me.value || null } });
-      history.pushState({}, '', `/m/${m.id}`); shownPath = location.pathname;
-      screenMeeting(m.id);
-    } catch (e) { err.textContent = t('err.generic', { e: e.message }); go_.disabled = false; }
+      await ensureKey();
+      const m = await api('/api/meetings', { method: 'POST', body: { title: title.value, date: date.value, lang: lang.value, transcript: ta.value, myLabel: speakers.some((s) => s.label === me.value) ? me.value : null } });
+      go(`/m/${m.id}`);
+    } catch (e) { err.textContent = e.code === 'empty_transcript' ? t('new.noSpeakers') : t('err.generic', { e: e.message }); go_.disabled = false; }
   };
+  rest.append(detect,
+    h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'title' }, t('new.mtitle')), title, h('p', { class: 'small muted hint' }, t('new.titleHint'))), h('div', {}, h('label', { class: 'field', for: 'date' }, t('new.date')), date)),
+    h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'me-seat' }, t('new.me')), me, h('p', { class: 'small muted hint' }, t('new.meHint'))), h('div', {}, h('label', { class: 'field', for: 'mlang' }, t('new.lang')), lang)),
+    h('div', { class: 'row' }, go_, err), h('p', { class: 'small muted', id: 'new-privacy' }, t('new.privacy'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore'))));
   view.replaceChildren(h('div', { class: 'narrow stack' },
     h('div', {}, h('h1', {}, t('new.title')), h('p', { class: 'lead', style: 'margin-bottom:0' }, t('new.lead'))),
-    h('div', { class: 'grid-3' }, h('div', {}, h('label', { class: 'field', for: 'title' }, t('new.mtitle')), title), h('div', {}, h('label', { class: 'field', for: 'date' }, t('new.date')), date), h('div', {}, h('label', { class: 'field', for: 'mlang' }, t('new.lang')), lang)),
-    drop, fileIn, ta, detect,
-    h('div', { class: 'row' }, go_, err), h('p', { class: 'small muted' }, t('new.privacy'))));
+    drop, fileIn, h('div', {}, h('label', { class: 'field', for: 'transcript' }, t('new.paste')), ta), rest));
 }
 
 // ---------- 打开封存纪要(浏览器内解密) ----------
@@ -305,97 +270,49 @@ async function openMeeting(id, version) {
   const k = `${id}:${version}`;
   if (S.opened.has(k)) return S.opened.get(k);
   const a = await api(`/api/meetings/${id}/artefact`);
-  const mine = await sealArtefact.openArtefact(a, S.identity, { signer: S.config.ember });
-  const pub = await sealArtefact.openArtefact(await api(`/api/meetings/${id}/public`), null, { signer: S.config.ember });
-  const r = { artefact: a, mine, pub };
+  const r = await openBoth(a, S.identity);
   S.opened.set(k, r);
   return r;
 }
-// 封条明细:只用观看者自己能知道的信息(自己解开的封条类型;正文里火漆的位置本来就公开;其余只给总数)
-function sealBreakdown(v) {
-  let name = 0, sensitive = 0, inline = 0;
-  for (const b of v.blocks) for (const p of partsOf(b)) if (p.sealId) { if (p.text == null) inline++; else if (p.sealKind === 'name') name++; else sensitive++; }
-  const attribution = (v.attributions || []).length, count = (v.counts || []).length;
-  const other = Math.max(0, v.opened.length - name - sensitive - attribution - count);
-  return { opened: v.opened.length, kinds: { sensitive, name, attribution, count, other }, inline, rest: Math.max(0, (v.sealed ?? 0) - inline) };
-}
-function sealStats(v) {
-  const s = sealBreakdown(v);
-  const list = Object.entries(s.kinds).filter(([, n]) => n > 0).map(([k, n]) => t(`m.k.${k}`, { n })).join(t('list.sep'));
-  const pop = h('div', { class: 'stat-pop hidden', id: 'seal-detail', role: 'note' },
-    h('p', {}, s.opened ? t('m.statsOpened', { o: s.opened, list }) : t('m.statsOpenedNone')),
-    s.inline ? h('p', {}, t('m.statsInline', { n: s.inline })) : null,
-    s.rest ? h('p', {}, t('m.statsRest', { n: s.rest })) : null,
-    s.inline || s.rest ? h('p', { class: 'muted' }, t('m.statsWhy')) : null);
-  const btn = h('button', { class: 'info-btn', id: 'seal-info', type: 'button', title: t('m.statsInfo'), 'aria-label': t('m.statsInfo'), 'aria-expanded': 'false',
-    onclick: () => { const open = pop.classList.toggle('hidden') === false; btn.setAttribute('aria-expanded', String(open)); } }, 'i');
-  return h('span', { class: 'stat', id: 'seal-stats' }, t('m.stats', { o: s.opened }), ' ', btn, pop);
-}
 // ---------- 4. 会议视图 ----------
-async function screenMeeting(id) {
-  renderTop();
+async function screenMeeting(id, sub) {
   view.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
   let m;
-  try { m = await api(`/api/meetings/${id}`); } catch (e) { view.replaceChildren(h('div', { class: 'banner warn' }, t('claim.notFound'))); return; }
-  const back = h('a', { href: '/library', 'data-link': '', class: 'back' }, h('span', { 'aria-hidden': 'true' }, '← '), t('nav.library'));
+  try { m = await api(`/api/meetings/${id}`); } catch (e) { view.replaceChildren(h('div', { class: 'narrow' }, backLink('/library', t('nav.library')), e.status === 404 ? h('div', { class: 'banner warn' }, t('m.notFound')) : errorBanner(e))); return; }
+  const mineLinks = m.organiser && m.flow === 'links' && ['review', 'ready'].includes(m.status);
+  if (mineLinks && sub === 'share') return screenShare(id, m, { go });
+  if (mineLinks && (sub === 'edit' || m.status === 'review')) return screenReview(id, m, { go });
+  const back = backLink('/library', t('nav.library'));
   const head = h('div', { class: 'mhead' }, back, h('h1', { id: 'mtitle' }, m.title), h('div', { class: 'row' }, h('span', { class: 'muted' }, fmtDate(m.date)), roleBadge(m), statusBadge(m.status)));
   if (m.status === 'review') { view.replaceChildren(h('div', { class: 'narrow' }, head, h('div', { class: 'banner' }, t('m.review')))); return; }
   if (m.status !== 'ready') {
     const box = h('div', { class: 'panel', 'aria-live': 'polite' });
-    view.replaceChildren(h('div', { class: 'narrow' }, head, h('h2', {}, t('step.title')), box));
+    view.replaceChildren(h('div', { class: 'narrow' }, head, h('h2', {}, t('step.title')), box, m.status === 'error' && m.organiser ? h('p', { class: 'small rv-del' }, t('m.failedKeeps'), ' ', deleteButton(m, go)) : null));
     box.append(progressList(m.steps, id));
     if (m.status === 'processing') watchProgress(id, box, () => screenMeeting(id), !!m.organiser);
     else box.append(failBanner(id, m.error, !!m.organiser));
     return;
   }
   let opened;
-  try { opened = await openMeeting(id, m.version); } catch (e) { view.replaceChildren(head, h('div', { class: 'banner warn' }, t('err.generic', { e: e.message }))); return; }
-  const { mine, pub, artefact } = opened;
-  let mode = 'me', first = true; // 开封动画每次打开页面只放一次
-  const body = h('div', { class: 'sheet-body' }), role = h('div', { class: 'sheet-role' }, roleBadge(m));
-  const tabs = h('fieldset', { class: 'tabs' }, h('legend', {}, t('m.viewAs')), h('div', { class: 'tabs-in' }, [['me', 'm.viewMe'], ['outsider', 'm.viewOutsider']].map(([k, l]) => h('label', { class: 'tab', 'data-viewas': k },
-    h('input', { type: 'radio', name: 'viewas', value: k, checked: k === mode, onchange: () => { mode = k; draw(); } }), h('span', {}, t(l))))));
-  const draw = () => {
-    const out = mode === 'outsider';
-    role.hidden = out;
-    body.replaceChildren(...[
-      h('p', { class: 'who-line', id: 'who-note', 'data-role': out ? 'outsider' : m.role }, t(out ? 'm.who.asOutsider' : `m.who.${m.role}`)),
-      h('div', { class: 'legend' }, legend(out ? pub : mine), out ? null : sealStats(mine)),
-      out ? h('p', { class: 'aside', id: 'outsider-note' }, t('m.outsiderNote')) : null,
-      howTo(),
-      renderMinutes(out ? pub : mine, { outsider: out, animate: first }),
-      h('p', { class: 'print-only' }, t(out ? 'p.notePublic' : 'p.note'))].filter(Boolean)); // replaceChildren(null) 会写出 "null"
-    first = false;
-  };
-  draw();
-
+  try { opened = await openMeeting(id, m.version); } catch (e) { view.replaceChildren(head, errorBanner(e)); return; }
+  const links = m.flow === 'links', said = opened.mine.attributions.length > 0;
+  const { tabs, article } = readingSheet({ opened, title: m.title, date: m.date, role: roleBadge(m), roleKey: m.role, who: t(m.role === 'organiser' && links ? (said ? 'm.who.organiserLinksSpoke' : 'm.who.organiserLinks') : `m.who.${m.role}`) });
   const side = h('aside', { class: 'side', 'aria-label': t('m.export') });
-  side.append(h('section', {}, h('h2', { class: 'label' }, t('m.export')),
-    h('div', { class: 'side-list' },
-      h('button', { class: 'btn', id: 'dl-sealed', onclick: () => download(`${m.title}.ember.json`, artefact) }, t('m.download')),
-      h('button', { class: 'btn', id: 'dl-text', onclick: () => downloadText(`${m.title}.md`, viewToMarkdown(mine)) }, t('m.downloadText')),
-      h('button', { class: 'btn', id: 'dl-public', onclick: async () => download(`${m.title}.public.ember.json`, await api(`/api/meetings/${id}/public`)) }, t('m.downloadPublic')),
-      h('button', { class: 'btn', id: 'print', onclick: () => print() }, t('m.print')),
-      h('a', { class: 'btn', href: '/ask', 'data-link': '' }, t('m.askThis')))));
-  if (m.organiser) side.append(h('section', {}, h('h2', { class: 'label' }, t('m.shareOn')), shareBox(m)));
+  if (m.organiser && links) side.append(h('section', {}, h('h2', { class: 'label' }, t('m.sendOut')), h('div', { class: 'side-list' }, h('a', { class: 'btn', id: 'to-share', href: `/m/${id}/share`, 'data-link': '' }, t('m.toLinks')), h('a', { class: 'btn', id: 'to-edit', href: `/m/${id}/edit`, 'data-link': '' }, t('m.toEdit')))));
+  side.append(exportList({ opened, title: m.title }, h('a', { class: 'btn', href: '/ask', 'data-link': '' }, t('m.askThis'))));
+  if (m.organiser && !links) side.append(h('section', {}, h('h2', { class: 'label' }, t('m.shareOn')), shareBox(m)));
   if (m.organiser && m.claims?.length) side.append(seatsPanel(m));
-  view.replaceChildren(h('div', { class: 'layout' },
-    h('div', {}, back, tabs, h('article', { class: 'sheet' },
-      h('header', { class: 'sheet-h' }, head.querySelector('h1'), h('span', { class: 'sheet-date' }, fmtDate(m.date)), role),
-      body,
-      h('footer', { class: 'signed', title: S.config.ember?.id || '' }, stampMark(), h('span', {}, t('m.signed'))))), side));
+  if (m.organiser && !links) side.append(convertBox(m));
+  if (m.organiser) side.append(h('p', { class: 'small' }, deleteButton(m, go)));
+  const pending = h('div');
+  view.replaceChildren(h('div', { class: 'layout' }, h('div', {}, back, pending, tabs, article), side));
+  if (m.organiser && links) pendingChanges(id, m).then((any) => { if (any && pending.isConnected) pending.replaceChildren(h('div', { class: 'banner', id: 'pending' }, t('m.pending'), ' ', h('a', { href: `/m/${id}/share`, 'data-link': '' }, t('m.pendingGo')))); }).catch((e) => console.warn(e));
 }
-// 图例只列这一页上真有的记号
-const has = (v, open) => v.blocks.some((b) => partsOf(b).some((p) => p.sealId && (p.text != null) === open));
-const legend = (v) => [
-  has(v, false) ? h('span', { class: 'key key-lock' }, sealMark(), t('m.legendLocked')) : null,
-  !has(v, true) ? null : h('span', { class: 'key key-open' }, h('span', { class: 'open' }, openMark(), t('m.legendOpen'))),
-  !v.attributions?.length ? null : h('span', { class: 'key key-mine' }, t('m.legendMine'))];
-function howTo() {
-  const d = h('details', { class: 'howto', id: 'howto' }, h('summary', {}, t('m.howTitle')), h('ul', {}, ['m.how1', 'm.how2', 'm.how3', 'm.how4'].map((k) => h('li', {}, t(k)))));
-  if (localStorage.getItem('eh.howto') === 'open') d.open = true;
-  d.ontoggle = () => localStorage.setItem('eh.howto', d.open ? 'open' : 'closed');
-  return d;
+/** 旧会议:可以改成每人一条链接。不催,说清楚会变什么。 */
+function convertBox(m) {
+  const err = h('p', { class: 'small err-text', role: 'alert' });
+  return h('section', { id: 'convert' }, h('h2', { class: 'label' }, t('cv.title')), h('p', { class: 'small muted' }, t('cv.what')),
+    h('button', { class: 'btn sm', id: 'do-convert', type: 'button', onclick: async (e) => { if (!confirm(t('cv.confirm'))) return; e.target.disabled = true; try { await api(`/api/meetings/${m.id}/convert`, { method: 'POST' }); go(`/m/${m.id}/share`); } catch (x) { e.target.disabled = false; err.textContent = t('err.generic', { e: x.message }); } } }, t('cv.do')), err);
 }
 function shareBox(m) {
   const box = h('div', { id: 'sharebox' });
@@ -476,28 +393,6 @@ async function screenSeat(token) {
 }
 
 // ---------- 6. 问答 ----------
-function viewToText(v) {
-  const mine = new Map((v.attributions || []).map((a) => [a.blockId, a.note]));
-  const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers]));
-  return groupByTopic(v).map((g) => [`## ${topicLabel(g.topic)}${counts.has(g.topic) ? ` (${counts.get(g.topic)} speakers on this topic; identities not recorded)` : ''}`,
-    ...g.blocks.map((b) => `- (${b.kind}) ${b.text}${mine.has(b.id) ? ` {YOUR OWN ATTRIBUTION: ${mine.get(b.id)}}` : ''}`)].join('\n')).join('\n\n');
-}
-// 人读的导出:你能看到的内容,议题名、类型、标注都按界面语言
-function viewToMarkdown(v) {
-  const mine = new Set((v.attributions || []).map((a) => a.blockId));
-  const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers]));
-  const out = [`# ${v.meta?.title || ''}`, '', fmtDate(v.meta?.date || ''), ''];
-  for (const g of groupByTopic(v)) {
-    out.push(`## ${topicLabel(g.topic)}${counts.has(g.topic) ? ` (${t('m.count', { n: counts.get(g.topic) })})` : ''}`, '');
-    for (const b of g.blocks) out.push(`- **${kindLabel(b.kind)}** ${partsOf(b).map((p) => (p.sealId && p.text == null ? t('m.sealedText') : p.text)).join('')}${mine.has(b.id) ? ` _(${t('m.mine')})_` : ''}`);
-    out.push('');
-  }
-  return out.join('\n');
-}
-function downloadText(name, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
-  const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
 async function buildContext() {
   const { meetings, publicShares } = await api('/api/meetings');
   const ctx = [];
@@ -510,7 +405,17 @@ async function buildContext() {
     const { artefact } = await api(`/api/public/${s.token}`);
     ctx.push({ meetingId: `p:${s.token}`, title: s.title, date: s.date, href: `/p/${s.token}`, text: viewToText(await sealArtefact.openArtefact(artefact, null, { signer: S.config.ember })) });
   }
+  const have = new Set(meetings.map((m) => m.id));
+  for (const rec of await ks.allLinks().catch(() => [])) {
+    if (have.has(rec.meetingId)) continue;
+    const o = await openSaved(rec).catch(() => null); // 会议删了、或者链接失效了:这一场就不带
+    if (o) ctx.push({ meetingId: `v:${rec.meetingId}`, title: o.mine.meta.title, date: o.mine.meta.date, href: `/v/${rec.meetingId}`, text: viewToText(o.mine) });
+  }
   return ctx;
+}
+function screenAskLocked() {
+  const btn = h('button', { class: 'btn primary lg', id: 'ask-key', type: 'button', onclick: async () => { btn.disabled = true; try { await ensureKey(); route(); } catch (e) { btn.disabled = false; btn.after(errorBanner(e)); } } }, t('ask.makeKey'));
+  view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, t('ask.title')), h('p', { class: 'lead' }, t('ask.locked')), btn, h('p', { class: 'small muted explain' }, t('ask.lockedNote'))));
 }
 function renderAnswer(text, refs) {
   const byRef = new Map(refs.map((r) => [r.ref, r]));

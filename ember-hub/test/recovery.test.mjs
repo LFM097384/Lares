@@ -64,9 +64,8 @@ test('retry endpoint and first-run demo meeting (owner only)', async () => {
     const { status, data } = await org.call('/api/meetings/sample', { method: 'POST', body: { lang: 'en' } });
     assert.equal(status, 201);
     const m = await waitReady(org, data.id);
-    assert.equal(m.status, 'ready');
-    assert.equal(m.role, 'organiser');
-    assert.equal(m.label, 'Maya Chen');
+    assert.deepEqual([m.status, m.flow, m.role], ['review', 'links', 'organiser']); // new meetings wait for the organiser
+    assert.equal(m.label, null); // the chair's seat is only in the encrypted draft
     assert.equal((await org.call(`/api/meetings/${data.id}/retry`, { method: 'POST' })).status, 409); // not failed
     // a failed meeting with a stored transcript: Retry re-runs it; nobody but the owner may retry
     const M = path.join(dataDir, 'meetings');
@@ -77,7 +76,7 @@ test('retry endpoint and first-run demo meeting (owner only)', async () => {
     const r = await org.call(`/api/meetings/${data.id}/retry`, { method: 'POST' });
     assert.equal(r.status, 200);
     assert.equal(r.data.status, 'processing');
-    assert.equal((await waitReady(org, data.id)).status, 'ready');
+    assert.equal((await waitReady(org, data.id)).status, 'review');
     await hub.close();
   } finally { rmSync(dataDir, { recursive: true, force: true }); }
 });
