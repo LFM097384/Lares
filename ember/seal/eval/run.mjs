@@ -1,33 +1,35 @@
 #!/usr/bin/env node
 // Ember Seal · evaluation runner (Node only, real DeepSeek calls, costs money). See README.md.
-//   node ember/seal/eval/run.mjs --set dev|held|demo|<name,name> [--runs 3] [--root <checkout>] [--out .tmp-win/eval/x] [--conc 4]
+//   node ember/seal/eval/run.mjs --set dev|held|demo|real-dev|real-held|<name,name> [--runs 3] [--root <checkout>] [--out .tmp-win/eval/x] [--conc 4]
 // Writes one JSON per run (never commit them) and one readable .txt for the human judge. It does not judge accuracy: it
 // only counts blocks, flags, seconds, tokens, and searches the public layer for names and for the `secret` patterns.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GOLD } from './gold.mjs';
+import { DATA, REAL } from './real.mjs';
 import { readDeepSeekEnv } from '../env.mjs';
 import { createDeepSeekLLM } from '../../core/gate/llm.mjs';
 import { parseTranscript } from '../transcript.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SETS = { dev: ['dev/research-group.en', 'dev/parents-association.zh', 'dev/policy-roundtable.zh', 'demo/kl-weekly'],
-  held: ['held/startup-planning.en', 'held/user-interview.en', 'held/editorial-meeting.zh'], demo: ['demo/kl-weekly'] };
-export const linesOf = (name) => parseTranscript(readFileSync(name.startsWith('demo/') ? join(HERE, '..', `${name}.txt`) : join(HERE, `${name}.txt`), 'utf8'));
+  held: ['held/startup-planning.en', 'held/user-interview.en', 'held/editorial-meeting.zh'], demo: ['demo/kl-weekly'],
+  'real-dev': REAL.dev.map((n) => `real/${n}`), 'real-held': REAL.held.map((n) => `real/${n}`) };
+export const linesOf = (name) => parseTranscript(readFileSync(name.startsWith('real/') ? join(DATA, 'prepared', `${name.slice(5)}.txt`) : name.startsWith('demo/') ? join(HERE, '..', `${name}.txt`) : join(HERE, `${name}.txt`), 'utf8'));
 
 /** Names and secrets found in what an outsider can read. */
 export function publicLeaks(name, blocks, speakers) {
   const pub = blocks.map((b) => `${b.topic}. ${b.pub}`).join('\n');
   const parts = [...new Set(speakers.flatMap((s) => (/[\u4e00-\u9fff]/.test(s) ? [s, s.slice(1)] : [s, ...s.split(' ')])))];
   return [...parts.filter((p) => (/[\u4e00-\u9fff]/.test(p) ? pub.includes(p) : new RegExp(`\\b${p}\\b`).test(pub))).map((p) => `name: ${p}`),
-    ...GOLD[name].secret.flatMap((re) => { const m = pub.match(re); return m ? [`secret: ${m[0]}`] : []; })];
+    ...(GOLD[name]?.secret || []).flatMap((re) => { const m = pub.match(re); return m ? [`secret: ${m[0]}`] : []; })];
 }
 
 async function main() {
   const o = {};
   for (let i = 2; i < process.argv.length; i += 2) o[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
-  const names = SETS[o.set] || String(o.set || '').split(',').filter((n) => GOLD[n]);
+  const names = SETS[o.set] || String(o.set || '').split(',').filter((n) => GOLD[n] || n.startsWith('real/'));
   if (!names.length) throw new Error('--set dev|held|demo|<name>');
   const root = o.root || join(HERE, '..', '..', '..'), out = o.out || join(HERE, '..', '..', '..', '.tmp-win', 'eval', 'run');
   mkdirSync(out, { recursive: true });

@@ -15,7 +15,7 @@ const L = [
 ];
 const lines = () => L.map((l) => ({ ...l }));
 const item = (o) => ({ topic: 'T', kind: 'fact', text: 'x', lines: [0], quotes: [], room: '', fixes: 0, unchecked: false, ...o });
-const stage = (m) => { const s = m[0].content; return /^You write the minutes/.test(s) ? 'write' : /^You check that the minutes/.test(s) ? 'complete' : /^You are the strictest/.test(s) ? 'check' : /^You get the numbered transcript LINES/.test(s) ? 'later' : 'other'; };
+const stage = (m) => { const s = m.at(-1).content.split('=== YOUR TASK ===\n')[1] || ''; return /^You write the minutes/.test(s) ? 'write' : /^You check that the minutes/.test(s) ? 'complete' : /^You are the strictest/.test(s) ? 'check' : /^You get the numbered transcript LINES/.test(s) ? 'later' : /^A colleague missed/.test(s) ? 'notes' : /^You audit/.test(s) ? 'audit' : /^The minutes of this meeting/.test(s) ? 'private' : /^You get numbered SENTENCES/.test(m[0].content) ? 'names' : 'other'; };
 const mock = (h) => { const calls = []; const llm = createScriptedLLM((m, o, i) => { const k = stage(m); calls.push([k, m.at(-1).content]); const r = h[k]?.(m.at(-1).content, m); return r === undefined ? (k === 'other' ? defaultMockHandler(m, o, i) : 'not json') : r; }); return { llm, calls }; };
 const sentences = (u) => u.split('SENTENCES:\n')[1].split('\n\n')[0].split('\n');
 const allOk = (u) => ({ checks: sentences(u).map((s, i) => ({ i: i + 1, q: ['then it is the batteries'], ok: true, k: 'fact', l: [3] })) });

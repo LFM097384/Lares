@@ -23,7 +23,7 @@
 //     figure or a sealed name that is public nowhere else. Use `unseal` to publish it on purpose. A free PARAPHRASE of
 //     sealed content cannot be detected; the cue-based flags of buildReview() are the only net under that.
 import { TOKEN_RE, terms, overlap } from './lexical.mjs';
-import { confidentialFigures, figureSpans, hasPersonalCue } from './sensitive.mjs';
+import { confidentialFigures, figureSpans, hasPersonalCue as anyPersonalCue, personalCueIn, SECRET_TOPICS } from './sensitive.mjs';
 
 export const MAX_TEXT = 4000;
 const PH_RE = /⟦(b\d+\.m?\d+)⟧/g;
@@ -197,13 +197,13 @@ export function numbersIn(text) {
   return out;
 }
 const ABSENT = /\b(?:away from (?:\w+ ){0,3}meeting|(?:will|would|may|might|to) be (?:away|absent|out|gone|unavailable|on leave)|(?:is|are|while) (?:\w+ ){0,3}(?:away|absent|on leave|unavailable)|absence|absent|on leave|(?:given|during|because of|due to|before|after) (?:\w+ ){0,3}leave\b|before (?:leaving|departure|(?:he|she|they|you|someone|anyone) (?:go|goes|leaves?))|slow on email|(?:cannot|can't|unable to|will not|won't|not) (?:be able to )?(?:attend|come|make it|be at)|miss(?:es|ing)? (?:the|next|this) (?:\w+ )?meeting)\b|请假|缺席|不在(?=[，。；\s]|$)|休假|离开几|不能来|来不了/i;
-const ROLE = /\b(?:the|our|a|an) (?:only |new(?:est)? |junior |senior )?(?:chair|organi[sz]er|PI|postdoc|director|head|lead|intern|PhD student|professor|assistant)\b|\bthe only (?:one|person|participant|member)\b|主持人|组织者|导师|博后|实习生|唯一/i;
+const ROLE = /\b(?:the|our|a|an) (?:only |new(?:est)? |junior |senior )?(?:chair|organi[sz]er|PI|postdoc|director|head of|team lead|lead author|intern|PhD student|professor|assistant)\b|\bthe only (?:one|person|participant|member)\b|主持人|组织者|导师|博后|实习生|唯一/i;
 // a later line by somebody else that objects, or anybody conceding: the claim may state something that did not stand
 const OBJECTS = /\b(?:I disagree|I don['’]t agree|not (?:true|quite|right|correct)|that['’]s wrong|(?:is|was) wrong|correction)\b|不同意|不对|不完全同意|不是这样/i;
 const CONCEDES = /\b(?:I (?:didn['’]t|did not) know|(?:does|did) change things|I stand corrected|I was wrong|I take (?:that|it) back|my mistake|you['’]re right)\b|我不知道|我之前不知道|我错了|你说得对|收回/i;
 const HEDGED = /\b(?:view|argued|suggest\w*|concern\w*|proposed|claimed|counter-?\w*|objection|noted|disput\w*)\b|认为|建议|担心|主张|质疑/i;
 const ONE_VIEW = /\b(?:one|a|another|the other) (?:\w+[ -])?(?:view|opinion|position|argument|suggestion|proposal|concern)\b|一种(?:看法|观点|意见)/i;
-const FIRST = /(?<![\p{L}'’])(?:I|I'm|I'd|I'll|I've|my|mine|myself)(?![\p{L}])|我(?!们)/u;
+const FIRST = /(?<![\p{L}'’"“])(?:I|I'm|I'd|I'll|I've|my|mine|myself)(?![\p{L}])|我(?!们)/u;
 const SINGLE = /\b(?:one|a|another|a named) (?:participant|member|person|colleague|attendee)\b|\bsomeone\b|一位|某位|某人/i;
 const NEG = /\b(?:not|no|never|none|without|cannot|neither|nor)\b|n['’]t\b|不|没|未|无/i;
 const DECIDED = /\b(?:decision|decid\w+|agree[ds]?|agreement|let['’]?s|approved?|settled|we (?:will|['’]ll|run|go)|we['’]ll|stays?|make that)\b|决定|同意|定了|就这么|那就/i;
@@ -236,7 +236,7 @@ function scorer(source) {
  *   flags:   the same shape, about the title.
  */
 export function buildReview(source) {
-  const blocks = toBlocks(source), { lines, match } = scorer(source);
+  const blocks = toBlocks(source), { lines, match } = scorer(source), hasPersonalCue = lines.length ? personalCueIn(lines) : anyPersonalCue;
   const figs = confidentialFigures(lines), allText = lines.map((l) => l.text).join('\n'), allNums = numbersIn(allText);
   const labels = (source.speakers || []).map(String);
   const privateNames = [...new Set([...(source.privateNames || []), ...labels, ...labels.flatMap((l) => l.split(/\s+/)), ...blocks.flatMap((b) => b.seals.filter((s) => s.kind === 'name').map((s) => s.plaintext))])]
@@ -257,9 +257,11 @@ export function buildReview(source) {
     const names = seen(`${b.topic} \u2063 ${pub}`);
     if (names.length) flag('name-in-public', 'high', `A private name is still in the public text: ${names[0]}.`);
     const maybe = [...strangers(`${b.topic}. ${pub}`), ...new Set(`${b.topic} ${pub}`.match(NICK_ZH) || [])];
-    if (maybe.length) flag('possible-name', 'medium', `Is this a private person's name? ${maybe.slice(0, 3).join(', ')}`);
+    // when the model has already looked for names of absent people, an unknown capitalised word is mostly a product or an event
+    if (maybe.length) flag('possible-name', source.namesChecked && !maybe.some((x) => /[\u4e00-\u9fff]/.test(x)) ? 'low' : 'medium', `Is this a private person's name? ${maybe.slice(0, 3).join(', ')}`);
     if (figureSpans(`${b.topic} ${pub}`, figs).length) flag('confidential-figure', 'high', 'A figure somebody asked to keep inside the group is public.');
     if (hasPersonalCue(`${b.topic} ${pub}`)) flag('personal-in-public', 'high', 'The public text touches on a personal, family or health matter.');
+    if (SECRET_TOPICS.some((re) => re.test(`${b.topic} ${pub}`))) flag('sensitive-topic', 'medium', 'Money from investors, dismissals, takeovers or legal action: should outsiders read this?');
     if (ABSENT.test(pub)) flag('identifiable', 'medium', 'Someone being away is easy to match to a person in a small group.');
     else if (ROLE.test(pub) || FIRST.test(pub)) flag('identifiable', 'medium', 'The wording points at one person (a role, or the first person).');
     else if (SINGLE.test(pub)) flag('single-person', 'low', 'About one unnamed person; people who know the group may guess who.');
@@ -276,7 +278,7 @@ export function buildReview(source) {
       const after = [...new Set(idx.flatMap((i) => [i + 1, i + 2]))].filter((i) => i < lines.length && !idx.includes(i)).map((i) => lines[i]);
       if (!HEDGED.test(full) && b.kind !== 'decision' && after.some((l) => CONCEDES.test(l.text) || (OBJECTS.test(l.text) && !evidence.some((e) => e.speaker === l.speaker)))) flag('contested', sure ? 'low' : 'medium', 'Someone objected or conceded right after this was said; check that it still stood.');
       const oneView = ONE_VIEW.test(full) && !(sure && /\b(?:another|the other|others)\b|另一|也有/i.test(full)); // "one view …; another …" keeps them apart
-      if (new Set((mine.length ? mine : idx).map((i) => lines[i].speaker)).size > 1) flag('several-speakers', oneView ? 'medium' : 'low', oneView ? 'Presented as one view, but drawn from more than one speaker.' : 'Drawn from more than one speaker; check that their points are not merged.');
+      if (new Set((mine.length ? mine : idx).map((i) => lines[i].speaker)).size > 1) flag('several-speakers', oneView && !sure ? 'medium' : 'low', oneView ? 'Presented as one view, but drawn from more than one speaker.' : 'Drawn from more than one speaker; check that their points are not merged.');
     }
     if (b.repaired) flag('rewritten', 'medium', 'Ember found an error in its first version and rewrote this.');
     // — is it sealed for a good reason? —

@@ -57,8 +57,9 @@ test('bridge: mock LLM through the real Ember gate → items with provenance, na
   assert.equal(aligned, 1);
   assert.ok(r.items.length > 5, `items ${r.items.length}`);
   assert.deepEqual(r.items[k].provenance, ['Kofi Okafor']);
-  assert.equal(r.items[k].sensitive.at(-1).placeholderText, '[room-only 1]');
-  assert.ok(r.items[k].text.includes('[room-only 1]'));
+  // one word of a one-clause sentence: the whole sentence is sealed, never half of it
+  assert.equal(r.items[k].text, WITHHELD);
+  assert.equal(r.items[k].sensitive.length, 1);
   const om = r.items.at(-1);
   assert.equal(om.text, WITHHELD);
   assert.equal(om.topic, 'Room-only'); // never the model's descriptive topic
