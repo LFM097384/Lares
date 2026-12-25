@@ -42,6 +42,9 @@ test('links: round trip, tolerant of surroundings, strict about the key', () => 
   assert.deepEqual(parseLink(linkFor({ meetingId, seed })), { meetingId, seed });
   assert.equal(new URL(l).pathname.includes(seed) || new URL(l).search.includes(seed), false, 'the key is only in the fragment');
   for (const bad of ['', null, `/v/${meetingId}`, `/v/${meetingId}#k=${seed.slice(1)}`, `/m/${meetingId}#k=${seed}`, `/v/${meetingId}?k=${seed}`]) assert.equal(parseLink(bad), null);
+  // what chat apps and mail programs do to a link
+  for (const s of [`/v/${meetingId}?from=singlemessage&isappinstalled=0#k=${seed}`, `${l}&from=groupmessage`, l.replace('#', '%23'), l.replace('#k=', '%23k%3D'), `你好，这是你的那一份：\n${l}\n谁拿到都能打开。`, `${l}。请查收`, `<${l}>`,
+    l.replace('#k=', '#k=\u200b'), `> ${l.slice(0, -20)}\n> ${l.slice(-20)}`]) assert.deepEqual(parseLink(s), { meetingId, seed }, s);
   assert.throws(() => linkFor({ meetingId: '../x', seed }), /bad meeting id/);
 });
 

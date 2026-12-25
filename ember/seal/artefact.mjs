@@ -1,4 +1,4 @@
-// Ember Seal · sealed artefact (one JSON file; every reader opens their own view). Isomorphic: WebCrypto only.
+// Ember Seal · sealed artefact (one JSON file; every reader opens their own view). Isomorphic: WebCrypto, with the curves from curves.mjs.
 //
 // Artefact v1:
 //   { v:1, type:'ember.sealed-minutes', meta, blocks:[{id,topic,kind,text}], seals:[{id, iv, ct, keys:[{tag,epk,w}]}],
@@ -12,6 +12,7 @@
 //     publicOnly(a) drops the seals and sets `publicOnly:true`; the original signature still verifies.
 import { subtle, utf8, fromUtf8, randomBytes, b64u, unb64u, canonical, sha256, concat, shuffle } from './util.mjs';
 import { publicIdentity } from './identity.mjs';
+import { newSecret, x25519Public, x25519With, ed25519Ready, ed25519Sign, ed25519Verify } from './curves.mjs';
 
 export const TYPE = 'ember.sealed-minutes';
 export const BUCKETS = [32, 128, 512, 2048];
@@ -39,7 +40,6 @@ export function unpad(buf) {
 
 const aadOf = (id) => utf8(canonical({ v: 1, seal: String(id) }));
 
-async function importX25519Pub(raw) { return subtle().importKey('raw', raw, { name: 'X25519' }, false, []); }
 async function kekFor(sharedBits, epkRaw, rcptRaw, sealId, tag, usage) {
   const base = await subtle().importKey('raw', sharedBits, 'HKDF', false, ['deriveKey']);
   return subtle().deriveKey(
@@ -50,9 +50,7 @@ async function kekFor(sharedBits, epkRaw, rcptRaw, sealId, tag, usage) {
 async function wrapFor(contentKey, recipient, sealId) {
   const s = subtle();
   const rcptRaw = unb64u(recipient.encPub.x);
-  const eph = await s.generateKey({ name: 'X25519' }, true, ['deriveBits']);
-  const epkRaw = new Uint8Array(await s.exportKey('raw', eph.publicKey));
-  const bits = await s.deriveBits({ name: 'X25519', public: await importX25519Pub(rcptRaw) }, eph.privateKey, 256);
+  const eph = newSecret(), epkRaw = await x25519Public(eph), bits = await (await x25519With(eph))(rcptRaw);
   const tag = randomBytes(8);
   const kek = await kekFor(bits, epkRaw, rcptRaw, sealId, tag, 'wrapKey');
   const w = new Uint8Array(await s.wrapKey('raw', contentKey, kek, 'AES-KW'));
@@ -61,8 +59,7 @@ async function wrapFor(contentKey, recipient, sealId) {
 // a dummy's epk is a REAL X25519 public key: random bytes are recognisable (high bit set, or a point off the curve), which
 // would let anyone count the true recipients
 async function dummyEntry() {
-  const s = subtle(), eph = await s.generateKey({ name: 'X25519' }, true, ['deriveBits']);
-  return { tag: b64u(randomBytes(8)), epk: b64u(await s.exportKey('raw', eph.publicKey)), w: b64u(randomBytes(40)) };
+  return { tag: b64u(randomBytes(8)), epk: b64u(await x25519Public(newSecret())), w: b64u(randomBytes(40)) };
 }
 
 async function sealDigest(seal) { return b64u(await sha256(utf8(canonical(seal)))); }
@@ -111,13 +108,13 @@ export async function sealArtefact({ meta = {}, publicBlocks = [], seals = [], s
   }
   const signerPub = publicIdentity(signer).sigPub;
   const a = { v: 1, type: TYPE, meta: { ...meta }, blocks, sealDigests: await Promise.all(out.map(sealDigest)), signer: { sigPub: signerPub } };
-  const key = await s.importKey('jwk', { kty: 'OKP', crv: 'Ed25519', x: signer.sig.privateJwk.x, d: signer.sig.privateJwk.d }, { name: 'Ed25519' }, false, ['sign']);
-  const sig = new Uint8Array(await s.sign({ name: 'Ed25519' }, key, signedPayload(a)));
+  const sig = await ed25519Sign(unb64u(signer.sig.privateJwk.d), signedPayload(a));
   return { ...a, seals: out, sig: b64u(sig) };
 }
 
 /** verifyArtefact(a, {signer?}) → Promise<boolean>. `signer` (a public identity / sigPub JWK) pins the expected signer. */
 export async function verifyArtefact(a, { signer = null } = {}) {
+  await ed25519Ready();
   try {
     if (!a || a.v !== 1 || a.type !== TYPE || typeof a.sig !== 'string') return false;
     const pub = a.signer?.sigPub;
@@ -131,8 +128,7 @@ export async function verifyArtefact(a, { signer = null } = {}) {
       const d = await Promise.all(seals.map(sealDigest));
       if (d.some((x, i) => x !== a.sealDigests[i])) return false;
     }
-    const key = await subtle().importKey('jwk', { kty: 'OKP', crv: 'Ed25519', x: pub.x }, { name: 'Ed25519' }, false, ['verify']);
-    return await subtle().verify({ name: 'Ed25519' }, key, unb64u(a.sig), signedPayload(a));
+    return await ed25519Verify(unb64u(pub.x), unb64u(a.sig), signedPayload(a));
   } catch { return false; }
 }
 
@@ -146,7 +142,7 @@ async function tryOpen(seal, priv) {
   for (const k of seal.keys || []) {
     try {
       const epkRaw = unb64u(k.epk), tag = unb64u(k.tag);
-      const bits = await s.deriveBits({ name: 'X25519', public: await importX25519Pub(epkRaw) }, priv.key, 256);
+      const bits = await priv.agree(epkRaw);
       const kek = await kekFor(bits, epkRaw, priv.raw, seal.id, tag, 'unwrapKey');
       const ck = await s.unwrapKey('raw', unb64u(k.w), kek, 'AES-KW', { name: 'AES-GCM' }, false, ['decrypt']);
       const body = new Uint8Array(await s.decrypt({ name: 'AES-GCM', iv, additionalData: aadOf(seal.id) }, ck, ct));
@@ -167,7 +163,7 @@ export async function openArtefact(a, identity = null, { signer = null } = {}) {
   const opened = new Map();
   if (identity?.enc?.privateJwk) {
     const j = identity.enc.privateJwk;
-    const priv = { key: await subtle().importKey('jwk', { kty: 'OKP', crv: 'X25519', x: j.x, d: j.d }, { name: 'X25519' }, false, ['deriveBits']), raw: unb64u(j.x) };
+    const priv = { agree: await x25519With(unb64u(j.d)), raw: unb64u(j.x) };
     for (const seal of a.seals || []) { const r = await tryOpen(seal, priv); if (r) opened.set(seal.id, r); }
   }
   // parts: [{text} | {sealId, sealKind:'name'|'sensitive'|null, text: plaintext|null}] (kind is unknown while locked)

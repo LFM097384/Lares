@@ -1,4 +1,7 @@
 // Ember Hub · 本地钥匙串:身份(含私钥 JWK)只存在这个浏览器的 IndexedDB 里。
+import { ed25519Sign } from '/lib/seal/curves.mjs';
+import { b64u, unb64u, utf8 } from '/lib/seal/util.mjs';
+
 const DB = 'ember-hub', STORE = 'keys', KEY = 'identity';
 function db() {
   return new Promise((resolve, reject) => {
@@ -32,12 +35,7 @@ export async function fingerprint(pub) {
   return hex.match(/.{4}/g).join(' ');
 }
 
-export async function signLogin(identity, text) {
-  const key = await crypto.subtle.importKey('jwk', identity.sig.privateJwk, { name: 'Ed25519' }, false, ['sign']);
-  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, key, new TextEncoder().encode(text)));
-  let s = ''; for (const b of sig) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
+export const signLogin = async (identity, text) => b64u(await ed25519Sign(unb64u(identity.sig.privateJwk.d), utf8(text)));
 
 // ---------- 收在这个浏览器里的个人链接(和自己的钥匙分开放,不需要账号) ----------
 const LINK = 'link:';

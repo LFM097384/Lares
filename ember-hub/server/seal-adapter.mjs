@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SEAL_DIR = path.join(HERE, '..', '..', 'ember', 'seal');
 // 只有这几个是同构的,可以给浏览器;from-transcript / cli / env 只在服务器端
-export const BROWSER_MODULES = new Set(['identity.mjs', 'artefact.mjs', 'util.mjs', 'link.mjs', 'box.mjs', 'review.mjs', 'policy.mjs', 'lexical.mjs', 'sensitive.mjs']);
+export const BROWSER_MODULES = new Set(['identity.mjs', 'artefact.mjs', 'util.mjs', 'curves.mjs', 'vendor/noble-curves-25519.mjs', 'transcript.mjs', 'link.mjs', 'box.mjs', 'review.mjs', 'policy.mjs', 'lexical.mjs', 'sensitive.mjs']);
 
 export { generateIdentity, publicIdentity, checkIdentity } from '../../ember/seal/identity.mjs';
 export { sealArtefact, openArtefact, verifyArtefact, publicOnly, renderView } from '../../ember/seal/artefact.mjs';
