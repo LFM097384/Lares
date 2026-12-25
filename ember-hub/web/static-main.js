@@ -6,6 +6,7 @@ import { mountSprite, sealMark, lineIcon } from './marks.js';
 import { landing } from './landing.js';
 import * as seal from './lib/seal/artefact.mjs';
 
+window.emberHubRuns = true; // boot.js: the modules loaded
 mountSprite();
 const hub = (document.querySelector('meta[name="ember-hub"]')?.content || '').replace(/\/+$/, '');
 const actions = hub ? { bring: { href: `${hub}/new` }, sample: { href: `${hub}/sample` } } : {};

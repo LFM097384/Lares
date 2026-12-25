@@ -4,6 +4,7 @@ import { h } from './dom.js';
 import { sealMark, openMark, stampMark } from './marks.js';
 import { renderMinutes, partsOf, groupByTopic, topicLabel, kindLabel } from './minutes.js';
 import { S, fmtDate, download, downloadText, sealArtefact } from './core.js';
+import { takeAway, hasRoomText } from './export.js';
 
 // 封条明细:只用观看者自己能知道的信息(自己解开的封条类型;正文里火漆的位置本来就公开;其余只给总数)
 export function sealBreakdown(v) {
@@ -47,7 +48,7 @@ export function viewToText(v) {
 export function viewToMarkdown(v) {
   const mine = new Set((v.attributions || []).map((a) => a.blockId));
   const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers]));
-  const out = [`# ${v.meta?.title || ''}`, '', fmtDate(v.meta?.date || ''), ''];
+  const out = [`# ${v.meta?.title || ''}`, '', fmtDate(v.meta?.date || ''), '', ...(hasRoomText(v) ? [`**${t('tk.noticeMd')}**`, ''] : [])];
   for (const g of groupByTopic(v)) {
     out.push(`## ${topicLabel(g.topic)}${counts.has(g.topic) ? ` (${t('m.count', { n: counts.get(g.topic) })})` : ''}`, '');
     for (const b of g.blocks) out.push(`- **${kindLabel(b.kind)}** ${partsOf(b).map((p) => (p.sealId && p.text == null ? t('m.sealedText') : p.text)).join('')}${mine.has(b.id) ? ` _(${t('m.mine')})_` : ''}`);
@@ -88,10 +89,10 @@ export function readingSheet({ opened, title, date, role = null, who, roleKey, a
     h('footer', { class: 'signed', title: S.config.ember?.id || '' }, stampMark(), h('span', {}, t('m.signed'))));
   return { tabs, article };
 }
-export const exportList = ({ opened, title }, ...more) => h('section', {}, h('h2', { class: 'label' }, t('m.export')),
+export const exportList = ({ opened, title }, ...more) => [takeAway({ opened, title, date: opened.mine.meta?.date }), h('section', {}, h('h2', { class: 'label' }, t('m.export')),
   h('div', { class: 'side-list' },
     h('button', { class: 'btn', id: 'dl-text', type: 'button', onclick: () => downloadText(`${title}.md`, viewToMarkdown(opened.mine)) }, t('m.downloadText')),
     h('button', { class: 'btn', id: 'print', type: 'button', onclick: () => print() }, t('m.print')),
     h('button', { class: 'btn', id: 'dl-sealed', type: 'button', onclick: () => download(`${title}.ember.json`, opened.artefact) }, t('m.download')),
     h('button', { class: 'btn', id: 'dl-public', type: 'button', onclick: () => download(`${title}.public.ember.json`, opened.pubFile) }, t('m.downloadPublic')),
-    more));
+    more))];

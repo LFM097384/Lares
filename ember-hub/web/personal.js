@@ -7,8 +7,9 @@ import { sealMark } from './marks.js';
 import * as ks from './keystore.js';
 import { S, view, api, toast, copy, fmtDate, sealArtefact } from './core.js';
 import { openBoth, readingSheet, exportList } from './reading.js';
+import { inApp, appName, inAppNote } from './inapp.js';
+import * as link from '/lib/seal/link.mjs';
 
-const link = await import('/lib/seal/link.mjs');
 const slot = (id) => `eh.v.${id}`;
 const memory = new Map(); // sessionStorage 不可用时的退路
 const remember = (id, seed) => { memory.set(id, seed); try { sessionStorage.setItem(slot(id), seed); } catch { /* */ } };
@@ -38,7 +39,7 @@ export async function screenPersonal(id, { go }) {
   const publicBtn = () => h('button', { class: 'btn', type: 'button', id: 'see-public', onclick: () => show(null, null, 'public') }, t('v.seePublic'));
   if (seed && !(await works())) {
     const url = link.linkFor({ origin: location.origin, meetingId: id, seed });
-    return page('old', h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', id: 'copy-full', onclick: () => copy(url) }, t('v.copyFull'))));
+    return page('old', h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', id: 'v-again', onclick: () => screenPersonal(id, { go }) }, t('common.retry')), h('button', { class: 'btn', type: 'button', id: 'copy-full', onclick: () => copy(url) }, t('v.copyFull'))));
   }
   if (given) history.replaceState(history.state, '', location.pathname); // 读过了:地址栏和返回列表里不再有钥匙
   if (here) remember(id, seed);
@@ -52,9 +53,11 @@ export async function screenPersonal(id, { go }) {
     if (!saved) { try { sessionStorage.removeItem(slot(id)); } catch { /* */ } memory.delete(id); }
     return before ? page('removed', h('div', { class: 'row' }, publicBtn())) : page('damaged', h('p', {}, t('v.damagedWhy')), paste(), h('div', { class: 'row' }, publicBtn()));
   }
-  if (!opened) return page(given ? 'damaged' : 'missing', h('p', {}, t(given ? 'v.damagedWhy' : 'v.missingWhy')), paste(), h('div', { class: 'row' }, publicBtn()));
+  if (!opened) return page(given ? 'damaged' : 'missing', h('p', {}, t(given ? 'v.damagedWhy' : 'v.missingWhy')), cut(), paste(), h('div', { class: 'row' }, publicBtn()));
   return show(opened, seed, 'mine');
 
+  // inside a chat app the likely reason is the app itself, and opening the same short address elsewhere would not help
+  function cut() { return inApp() && h('div', { class: 'ia-lost', id: 'ia-lost' }, h('p', {}, t('ia.lost', { app: appName() })), h('ol', { class: 'ia-steps' }, h('li', {}, t('ia.lost1')), h('li', {}, t('ia.lost2')))); }
   function paste() {
     const input = h('input', { class: 'input', id: 'paste-link', placeholder: `${location.origin}/v/…#k=…`, 'aria-label': t('v.paste'), autocomplete: 'off', spellcheck: 'false' }), err = h('p', { class: 'small err-text', role: 'alert' });
     const use = () => { const p = link.parseLink(input.value.trim()); if (!p) { err.textContent = t('v.pasteBad'); return; } go(`/v/${p.meetingId}`, `#k=${p.seed}`); };
@@ -71,7 +74,7 @@ export async function screenPersonal(id, { go }) {
     let fresh = mineView;
     if (mineView) { try { fresh = !sessionStorage.getItem(`${slot(id)}.seen`); sessionStorage.setItem(`${slot(id)}.seen`, '1'); if (key) localStorage.setItem(`eh.opened.${id}`, '1'); } catch { /* */ } }
     const sheet = readingSheet({ opened: o, title, date, who, roleKey: !mineView ? 'outsider' : said ? 'speaker' : 'participant', animate: fresh, stats: false });
-    const side = h('aside', { class: 'side', 'aria-label': t('m.export') }, mineView && key ? saveBox(key, title, date) : null, exportList({ opened: o, title }));
+    const side = h('aside', { class: 'side', 'aria-label': t('m.export') }, mineView && key ? [inAppNote(() => copy(link.linkFor({ origin: location.origin, meetingId: id, seed: key }))), saveBox(key, title, date)] : null, exportList({ opened: o, title }));
     view.replaceChildren(h('div', { class: 'layout v-page' }, h('div', {}, mineView ? sheet.tabs : null, sheet.article), side), h('p', { class: 'v-own' }, t('v.own'), ' ', h('a', { href: '/new', 'data-link': '' }, t('v.ownLink'))));
   }
   function saveBox(key, title, date) {

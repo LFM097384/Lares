@@ -2,9 +2,12 @@
 import { t, getLang } from './i18n.js';
 import * as ks from './keystore.js';
 import { h } from './dom.js';
+import { copyText } from './clip.js';
+import { inApp, appName } from './inapp.js';
+import * as sealIdentity from '/lib/seal/identity.mjs';
+import * as sealArtefact from '/lib/seal/artefact.mjs';
 
-export const sealIdentity = await import('/lib/seal/identity.mjs');
-export const sealArtefact = await import('/lib/seal/artefact.mjs');
+export { sealIdentity, sealArtefact };
 export const S = { identity: null, user: null, config: null, fp: '', opened: new Map(), chat: [] };
 export const view = document.getElementById('view');
 
@@ -18,16 +21,14 @@ export function toast(msg, { label, action, ms } = {}) {
   setTimeout(() => el.remove(), ms || (action ? 6000 : 2600));
 }
 export const hush = () => document.getElementById('live')?.replaceChildren();
-export async function copy(text, msg = t('m.copied')) {
-  try { await navigator.clipboard.writeText(text); } catch { const ta = h('textarea', {}); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
-  toast(msg);
-}
-function save(name, blob) {
+export async function copy(text, msg = t('m.copied')) { if (await copyText(text)) toast(msg); }
+export function saveBlob(name, blob) {
   const url = URL.createObjectURL(blob);
-  const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 20000);
+  if (inApp()) toast(t('ia.noSave', { app: appName() }), { ms: 9000 });
 }
-export const download = (name, obj) => save(name, new Blob([typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2)], { type: 'application/json' }));
-export const downloadText = (name, text) => save(name, new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+export const download = (name, obj) => saveBlob(name, new Blob([typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+export const downloadText = (name, text) => saveBlob(name, new Blob([text], { type: 'text/markdown;charset=utf-8' }));
 export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' })
     .catch(() => { throw Object.assign(new Error(t('err.offline')), { status: 0, code: 'offline' }); });

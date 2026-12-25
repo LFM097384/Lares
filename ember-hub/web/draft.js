@@ -2,10 +2,12 @@
 // 笔记 = {v:1, decisions, steps:[{what, n}], people:[{label|null, name, seed|null, pub|null, on, me?, copied?}], pubTitle}
 //   decisions 按顺序生效(见 ember/seal/review.mjs);steps 记下每一次操作用了几条决定,好整步撤销。
 import { S, api, sealIdentity } from './core.js';
+import * as box from '/lib/seal/box.mjs';
+import * as link from '/lib/seal/link.mjs';
 
-const box = await import('/lib/seal/box.mjs');
-const link = await import('/lib/seal/link.mjs');
-export const review = await import('/lib/seal/review.mjs');
+// loaded with the first draft: only the organiser needs it, and its patterns (look-behind) stop Safari before 16.4 from
+// loading any page that imports it, personal links included
+export let review = null;
 export const { linkFor, newLinkSeed, identityFromSeed } = link;
 
 const pubX = (p) => p?.encPub?.x || '';
@@ -13,6 +15,7 @@ export class Draft {
   constructor(id, meeting) { this.id = id; this.meeting = meeting; this.state = 'saved'; this.onstate = () => {}; }
 
   static async load(id, meeting) {
+    review ||= await import('/lib/seal/review.mjs');
     const d = new Draft(id, meeting), r = await api(`/api/meetings/${id}/draft`);
     const draft = await box.openBox(S.identity, r.box, { context: `draft:${id}` });
     d.source = draft.source;

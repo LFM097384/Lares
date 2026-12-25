@@ -9,9 +9,12 @@ import { S, view, sealIdentity, sealArtefact, api, copy, avatar, fmtDate, roleBa
 import { openBoth, readingSheet, exportList, legend, viewToText } from './reading.js';
 import { screenReview, deleteButton } from './review.js';
 import { screenShare, pendingChanges } from './share.js';
+import { parseLink } from '/lib/seal/link.mjs';
 import { screenPersonal, openSaved } from './personal.js';
 import { startPanel, screenRecord, unfinished, pill, offered } from './record.js';
+import { takeAway } from './export.js';
 
+window.emberHubRuns = true; // boot.js: the modules loaded
 mountSprite();
 setLang(getLang());
 
@@ -88,6 +91,9 @@ addEventListener('popstate', () => { if (location.pathname !== shownPath) route(
 addEventListener('hashchange', () => { if (/^\/v\//.test(location.pathname) && /[#&]k=/.test(location.hash)) route(); });
 let routeSeq = 0;
 async function route() {
+  if (document.documentElement.dataset.blocked) return; // boot.js has said why nothing can open here
+  const odd = /^\/v\/[\w-]+\/?%23/i.test(location.pathname) && parseLink(location.href); // some apps encode the '#'
+  if (odd) history.replaceState({}, '', `/v/${odd.meetingId}#k=${odd.seed}`);
   const seq = ++routeSeq;
   const p = shownPath = location.pathname;
   document.title = t('l.title');
@@ -227,61 +233,72 @@ function watchProgress(id, box, onReady, canRetry = false) {
   };
   return es;
 }
-function screenNew() {
+async function screenNew() {
+  const { importer, readFile, fromFileName, ACCEPT } = await import('./import.js'); // most visitors only read a link: they never load this
+  if (location.pathname !== '/new') return;
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const title = h('input', { class: 'input', id: 'title', placeholder: t('new.mtitlePh'), maxlength: 120 });
   const date = h('input', { class: 'input', id: 'date', type: 'date', value: today });
   const lang = h('select', { class: 'input', id: 'mlang' }, h('option', { value: 'auto' }, t('new.langAuto')), h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English'));
   const ta = h('textarea', { class: 'input', id: 'transcript', placeholder: t('new.pastePh'), 'aria-label': t('new.paste'), spellcheck: 'false' });
-  const fileIn = h('input', { type: 'file', accept: '.vtt,.srt,.txt,text/*', class: 'hidden', id: 'file' });
+  const fileIn = h('input', { type: 'file', accept: ACCEPT, class: 'hidden', id: 'file' });
   const fname = h('div', { class: 'small', id: 'fname' });
-  const drop = h('div', { class: 'drop', id: 'drop' }, h('p', { class: 'drop-t' }, t('new.drop')), h('button', { class: 'btn', type: 'button', id: 'pick', onclick: () => fileIn.click() }, t('new.pick')), fname);
+  const drop = h('div', { class: 'drop', id: 'drop' }, h('p', { class: 'drop-t' }, t('new.drop')), h('button', { class: 'btn', type: 'button', id: 'pick', onclick: () => fileIn.click() }, t('new.pick')), h('p', { class: 'small muted' }, t('im.files')), fname);
   const detect = h('div', { id: 'detect', 'aria-live': 'polite' });
   const me = h('select', { class: 'input', id: 'me-seat' });
   const go_ = h('button', { class: 'btn primary lg', id: 'process', type: 'button' }, t('new.go'));
   const err = h('div', { class: 'small err-text', role: 'alert' });
   const rest = h('div', { class: 'stack', id: 'new-rest', hidden: true });
-  let timer, speakers = [], seq = 0, touched = false, chose = false;
-  title.oninput = () => { touched = true; };
+  let timer, speakers = [], touched = false, chose = false, dated = false;
+  title.oninput = () => { touched = true; }; date.oninput = () => { dated = true; };
   me.onchange = () => { chose = true; };
-  const loadFile = async (f) => { ta.value = await f.text(); fname.textContent = f.name; if (!touched) title.value = f.name.replace(/\.(vtt|srt|txt)$/i, '').replace(/\.(zh|en)$/i, '').replace(/[_-]+/g, ' ').trim().replace(/^[a-z]/, (c) => c.toUpperCase()); preview(); };
+  const imp = importer({ box: detect, onchange: () => whoIsMe() });
+  const loadFile = async (f) => {
+    fname.textContent = f.name; err.textContent = '';
+    let text; try { text = await readFile(f); } catch (e) { ta.value = ''; ta.classList.remove('filled'); rest.hidden = false; form.hidden = true; imp.say(e.message); return; }
+    const said = fromFileName(f.name); ta.value = text; if (!touched) title.value = said.title; 
+    preview(said.date);
+  };
+  ta.onpaste = (e) => { const f = e.clipboardData?.files[0]; if (f && !e.clipboardData.getData('text/plain')) { e.preventDefault(); loadFile(f); } };
   fileIn.onchange = () => fileIn.files[0] && loadFile(fileIn.files[0]);
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) loadFile(f); };
-  async function preview() {
-    const my = ++seq; err.textContent = '';
-    if (!ta.value.trim()) { rest.hidden = true; speakers = []; return; }
-    let r;
-    try { await ensureKey(); r = await api('/api/parse', { method: 'POST', body: { transcript: ta.value } }); } catch (e) { if (my === seq) { rest.hidden = false; detect.replaceChildren(errorBanner(e)); } return; }
-    if (my !== seq) return;
-    speakers = r.speakers.filter((s) => s.label !== 'Unknown');
+  function preview(named = null) { // named: the date in the file name
+    err.textContent = '';
+    if (!ta.value.trim()) { rest.hidden = true; speakers = []; imp.clear(); return; }
+    imp.read(ta.value);
     const heading = /^\uFEFF?\s*#\s+([^\n(（]{2,90})/.exec(ta.value.slice(0, 400))?.[1]; // 纯文本第一行的「# 标题」
     if (!touched && heading) title.value = heading.trim();
-    const was = chose ? me.value : null;
-    me.replaceChildren(h('option', { value: '?', disabled: true, selected: true, hidden: true }, t('new.mePick')), h('option', { value: '' }, t('new.meNone')), ...speakers.map((s) => h('option', { value: s.label }, s.label)));
-    const mine = speakers.find((s) => s.label === was) || speakers.find((s) => s.label === S.user.name); if (mine) me.value = mine.label; else if (was === '') me.value = '';
-    detect.replaceChildren(h('div', { class: 'sunk' }, speakers.length ? [h('b', {}, t('new.detected', { n: speakers.length })),
-      h('div', { class: 'speakers', id: 'speakers' }, speakers.map((s) => h('span', { class: 'spk', 'data-label': s.label }, avatar(s.label), s.label, h('span', { class: 'n' }, t('new.lines', { n: s.lines })))))] : h('div', { class: 'small err-text' }, t('new.noSpeakers'))));
+    if (!dated) date.value = named || imp.date() || today;
+    whoIsMe(); form.hidden = !imp.ready();
     rest.hidden = false; ta.classList.add('filled');
   }
-  ta.oninput = () => { clearTimeout(timer); timer = setTimeout(preview, 350); };
+  function whoIsMe() { // 名字一填好,这里也跟着变
+    speakers = imp.speakers();
+    const was = chose ? me.value : null;
+    me.replaceChildren(h('option', { value: '?', disabled: true, selected: true, hidden: true }, t('new.mePick')), h('option', { value: '' }, t('new.meNone')), ...speakers.map((s) => h('option', { value: s.label }, s.name)));
+    const mine = speakers.find((s) => s.label === was) || speakers.find((s) => s.name === S.user?.name); if (mine) me.value = mine.label; else if (was === '') me.value = '';
+  }
+  ta.oninput = () => { clearTimeout(timer); timer = setTimeout(() => preview(), 350); };
   go_.onclick = async () => {
     err.textContent = '';
     if (!ta.value.trim()) { err.textContent = t('new.needText'); return; }
+    const unclear = imp.blocked(); if (unclear) { err.textContent = unclear; (detect.querySelector('input') || ta).focus(); return; }
     if (!title.value.trim()) { err.textContent = t('new.needTitle'); title.focus(); return; }
     if (speakers.length && me.value === '?') { err.textContent = t('new.needMe'); me.focus(); return; }
     go_.disabled = true;
     try {
       await ensureKey();
-      const m = await api('/api/meetings', { method: 'POST', body: { title: title.value, date: date.value, lang: lang.value, transcript: ta.value, myLabel: speakers.some((s) => s.label === me.value) ? me.value : null } });
+      const m = await api('/api/meetings', { method: 'POST', body: { title: title.value, date: date.value, lang: lang.value, ...imp.result(me.value) } });
       go(`/m/${m.id}`);
     } catch (e) { err.textContent = e.code === 'empty_transcript' ? t('new.noSpeakers') : errText(e); go_.disabled = false; }
   };
-  rest.append(detect,
+  const form = h('div', { class: 'stack' },
     h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'title' }, t('new.mtitle')), title, h('p', { class: 'small muted hint' }, t('new.titleHint'))), h('div', {}, h('label', { class: 'field', for: 'date' }, t('new.date')), date)),
     h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'me-seat' }, t('new.me')), me, h('p', { class: 'small muted hint' }, t('new.meHint'))), h('div', {}, h('label', { class: 'field', for: 'mlang' }, t('new.lang')), lang)),
     h('div', { class: 'row' }, go_, err), h('p', { class: 'small muted', id: 'new-privacy' }, t('new.privacy'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore'))));
+  rest.append(detect, form);
   view.replaceChildren(h('div', { class: 'narrow stack' },
     h('div', {}, h('h1', {}, t(offered() ? 'rec.newTitle' : 'new.title')), h('p', { class: 'lead', style: 'margin-bottom:0' }, t(offered() ? 'rec.newLead' : 'new.lead'))),
     startPanel({ go }),
@@ -323,7 +340,7 @@ async function screenMeeting(id, sub) {
   const { tabs, article } = readingSheet({ opened, title: m.title, date: m.date, role: roleBadge(m), roleKey: m.role, who: t(m.role === 'organiser' && links ? (said ? 'm.who.organiserLinksSpoke' : 'm.who.organiserLinks') : `m.who.${m.role}`) });
   const side = h('aside', { class: 'side', 'aria-label': t('m.export') });
   if (m.organiser && links) side.append(h('section', {}, h('h2', { class: 'label' }, t('m.sendOut')), h('div', { class: 'side-list' }, h('a', { class: 'btn', id: 'to-share', href: `/m/${id}/share`, 'data-link': '' }, t('m.toLinks')), h('a', { class: 'btn', id: 'to-edit', href: `/m/${id}/edit`, 'data-link': '' }, t('m.toEdit')))));
-  side.append(exportList({ opened, title: m.title }, h('a', { class: 'btn', href: '/ask', 'data-link': '' }, t('m.askThis'))));
+  side.append(...exportList({ opened, title: m.title }, h('a', { class: 'btn', href: '/ask', 'data-link': '' }, t('m.askThis'))));
   if (m.organiser && !links) side.append(h('section', {}, h('h2', { class: 'label' }, t('m.shareOn')), shareBox(m)));
   if (m.organiser && m.claims?.length) side.append(seatsPanel(m));
   if (m.organiser && !links) side.append(convertBox(m));
@@ -512,7 +529,7 @@ async function screenPublic(token) {
   let r;
   try { S.config ||= await api('/api/config'); r = await api(`/api/public/${token}`); } catch { view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, t('pub.title')), h('p', { class: 'muted' }, t('pub.notFound')))); return; }
   const v = await sealArtefact.openArtefact(r.artefact, null, { signer: S.config.ember });
-  view.replaceChildren(h('div', { class: 'reading' },
+  view.replaceChildren(h('div', { class: 'reading' }, h('div', { class: 'reading-take' }, takeAway({ opened: { mine: v, pub: v }, title: v.meta.title, date: v.meta.date })),
     h('article', { class: 'sheet' },
       h('header', { class: 'sheet-h' }, h('h1', { id: 'ptitle' }, v.meta.title), h('span', { class: 'sheet-date' }, fmtDate(v.meta.date)), h('div', { class: 'sheet-role' }, h('span', { class: 'badge' }, t('pub.title')))),
       h('div', { class: 'sheet-body' },

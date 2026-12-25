@@ -7,7 +7,7 @@ import { renderMinutes, topicLabel, kindLabel, groupByTopic, KIND_ORDER, isRoomT
 import { view, api, toast, hush, fmtDate, backLink, errorBanner } from './core.js';
 import { loadDraft, review } from './draft.js';
 
-const { reviewParts, ReviewError } = review;
+const reviewParts = (x) => review.reviewParts(x);
 const RANK = { high: 0, medium: 1, low: 2 };
 const wide = () => matchMedia('(min-width: 1101px)').matches;
 
@@ -93,7 +93,7 @@ export async function screenReview(id, m, { go }) {
     if (msg) toast(msg, undoable ? { label: t('rv.undo'), action: () => undo() } : {});
   }
   function act(what, decisions, { say: msg = t(`rv.done.${what}`), then } = {}) {
-    try { D.push(what, decisions); } catch (e) { if (!(e instanceof ReviewError)) throw e; toast(t(`rv.err.${e.code}`) === `rv.err.${e.code}` ? t('err.generic', { e: e.code }) : t(`rv.err.${e.code}`)); return false; }
+    try { D.push(what, decisions); } catch (e) { if (!(e instanceof review.ReviewError)) throw e; toast(t(`rv.err.${e.code}`) === `rv.err.${e.code}` ? t('err.generic', { e: e.code }) : t(`rv.err.${e.code}`)); return false; }
     note = null; then?.();
     after(msg, { undoable: true });
     return true;
@@ -212,14 +212,14 @@ export async function screenReview(id, m, { go }) {
         if (text === hidden.plaintext.trim()) return close();
         const flat = text.replace(/[\u0000-\u001f\u007f]+/g, ' ');
         try { D.push('edit', [...extra, { type: 'unseal', sealId: hidden.id }, { type: 'edit', blockId: b.id, text: flat }, { type: 'seal', blockId: b.id, start: 0, end: flat.length }]); note = null; after(t('rv.done.edit'), { undoable: true }); }
-        catch (e) { if (!(e instanceof ReviewError)) throw e; err.replaceChildren(h('p', { class: 'small err-text' }, t(e.code === 'exposes_sealed' ? 'rv.err.sealedElsewhere' : 'rv.err.bad_text'))); }
+        catch (e) { if (!(e instanceof review.ReviewError)) throw e; err.replaceChildren(h('p', { class: 'small err-text' }, t(e.code === 'exposes_sealed' ? 'rv.err.sealedElsewhere' : 'rv.err.bad_text'))); }
         return;
       }
       if (extra.length) for (const x of extra) { const s = b.seals.find((y) => y.id === x.sealId); if (s) text = text.split(`⟦${s.id}⟧`).join(s.plaintext); }
       if (!extra.length && text === b.text) return close();
       try { D.push('edit', [...extra, { type: 'edit', blockId: b.id, text }]); note = null; after(t('rv.done.edit'), { undoable: true }); }
       catch (e) {
-        if (!(e instanceof ReviewError)) throw e;
+        if (!(e instanceof review.ReviewError)) throw e;
         if (e.code === 'exposes_sealed') {
           const secret = R.blocks.flatMap((x) => x.seals).find((s) => s.id === e.sealId);
           err.replaceChildren(h('div', { class: 'banner warn', id: 'exposes' }, h('p', {}, h('b', {}, t('rv.exposesT')), ' ', t('rv.exposes')), h('blockquote', {}, secret?.plaintext || ''),
@@ -288,7 +288,7 @@ export async function screenReview(id, m, { go }) {
     const save = () => {
       const v = input.value.trim(); if (!v || v === g.topic) return dlg.close();
       try { D.push('topic', g.blocks.map((b) => ({ type: 'edit', blockId: b.id, topic: v }))); dlg.close(); after(t('rv.done.topic'), { undoable: true }); }
-      catch (e) { if (!(e instanceof ReviewError)) throw e; err.textContent = t(e.code === 'exposes_sealed' ? 'rv.topicExposes' : 'rv.err.bad_text'); }
+      catch (e) { if (!(e instanceof review.ReviewError)) throw e; err.textContent = t(e.code === 'exposes_sealed' ? 'rv.topicExposes' : 'rv.err.bad_text'); }
     };
     input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) save(); };
     ask(t('rv.topicEdit'), null, input, err, save);

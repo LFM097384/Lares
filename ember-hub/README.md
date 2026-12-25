@@ -45,7 +45,7 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 
 **组织者**
 
-1. **导入。** 拖入或粘贴文字记录：Zoom / Teams / Google Meet 导出的 WebVTT、带「姓名：」的 SRT、一行一句的「姓名：内容」。填标题，选哪一位是你。浏览器在这时悄悄做一把钥匙（两对密钥，X25519 加解密、Ed25519 签名，存在 IndexedDB），不问名字。
+1. **导入。** 拖入文件，或者把文字粘贴进来：Zoom、Teams、Google Meet、Otter、腾讯会议、飞书妙记等导出的 .docx / .txt / .srt / .vtt 都可以（见下面「能导入哪些文字记录」）。文件在浏览器里读。只有「说话人 1 / 2 / 3」的，会列出每个人说过的几句话，让你填上名字；认不出谁在说话的，会说明读到了什么、怎么改，不会当成一个人说的。填标题，选哪一位是你。浏览器在这时悄悄做一把钥匙（两对密钥，X25519 加解密、Ed25519 签名，存在 IndexedDB），不问名字。
 2. **等半分钟左右。** 进度条的六步对应真实的模型调用：换代号、写第一稿、逐句对照、找会内的话、再核一遍、加密保存。
 3. **过目（`/m/<id>`）。** 版面就是大家会读到的那一页，封着的地方对你可见并带火漆。点一条，旁边是它依据的原话；可以改文字、封起一段（鼠标拖选、触屏选字，或键盘 Shift + 方向键）、公开、整条封起、删掉、改议题名、改标题，每一步都能撤销。「外人会读到的」随时能看。没发布的改动加密后存在服务器上，刷新、换设备（用备份的钥匙）都在。
 4. **发给大家（`/m/<id>/share`）。** 改名字、加上没发言的人、去掉不发的人，然后发布。每人一条链接，可以复制成一条写好的消息（用会议的语言）。公开链接另放一处。没有「复制全部」：一次贴出所有人的链接正是最容易出的错。
@@ -55,11 +55,32 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 
 - 点开就是自己的那一份，不用账号。钥匙读完就从地址栏拿掉，放进这个标签页的 `sessionStorage`，所以刷新还能开。
 - 「收在这个浏览器里」把钥匙存进 IndexedDB，之后在书架里找得到，也能用于「问答」（要先点一下做一把自己的钥匙，匿名访客不能提问）。
-- 少了钥匙、钥匙坏了、被去掉了、会议删了、浏览器太旧、连不上：各有一页，说明发生了什么、接下来怎么办。
+- 少了钥匙、钥匙坏了、被去掉了、会议删了、浏览器太旧、地址不是 https、连不上：各有一页，说明发生了什么、接下来怎么办。
+
+**带走。** 纪要旁边可以复制（富文本和纯文字一起放进剪贴板）、只复制待办、下载 Word。缺省是公开版；换成「我能看到的」以后，复制和下载的内容开头都有一行「含会内内容」，会内的话标了底色，Word 的文件名和页脚也写明。选择不会被记住。「你说的」和发言人数不会带出去。
 
 **问答。** 把你能打开的所有纪要（自己的会、收下的链接、公开链接）作为上下文交给 DeepSeek，流式回答并标出来源。
 
 **旧会议**照常能打开；组织者在会议页可以选择改用个人链接，不改也行。
+
+## 能导入哪些文字记录
+
+解析只有一份：`ember/seal/transcript.mjs`。测试样本在 [test/fixtures/transcripts.mjs](test/fixtures/transcripts.mjs)，版式照着下面的来源，内容是编的。
+
+| 工具 | 格式 | 依据 |
+|---|---|---|
+| 腾讯会议 | .txt：`姓名(00:00:13): …` | **真实导出文件**：[1](https://github.com/c4pr1c3/cuc-ns4ai-ppt/tree/main/recordings/2026-09-17)、[2](https://github.com/huanggaole/huanggaole.github.io/tree/main/paper3_CoG_26_Creative_Agency/notes_SCN)。.docx 只有[帮助文档](https://meeting.tencent.com/support/topic/1857/)，没有样本 |
+| 飞书妙记 | .txt：关键词、`说话人 1 00:12` 换行正文 | **真实导出文件**：[1](https://github.com/mario206/qqsrx)、[2](https://github.com/SingularGuyLeBorn/Awesome-CS336-NoteForEveryone)。.srt 只有[开放平台文档](https://open.feishu.cn/document/minutes-v1/minute-transcript/get)，没有样本 |
+| 钉钉闪记 / AI 听记 | .docx、.srt | 只有[帮助文档](https://help.dingtalk.io/ai-minutes/use-ai-minutes)和第三方脚本，**没见过真实文件** |
+| 通义听悟 | .docx、.txt：`发言人1 00:00` | [帮助文档](https://tingwu.aliyun.com/helpcenter/3117b0)和[第三方解析程序](https://github.com/cat-xierluo/legal-skills)，**没见过注明出处的真实文件** |
+| 讯飞听见 | .txt：`说话人1 00:00:01 --> 00:00:04`；.srt | [用它做引擎的服务的解析程序](https://github.com/YiniRuohong/sonicrhino-client)和[帮助页](https://zskzs.iflytek.com/myfiles/6429886b-e692-4107-866c-1b81438b052e/gzhqd.html)，**没见过它自己的导出文件** |
+| Zoom | 云录制 .vtt、本地字幕 .txt（`[姓名] 13:53:41`） | **真实导出文件**：[1](https://github.com/secwest/unprompted-vtt)、[2](https://github.com/revgizmo/engager)、[3](https://github.com/c049/trapped-ion-rl-control-3) |
+| Microsoft Teams | .docx（一段一个人，段内换行）、.vtt | .docx **真实文件的内容和段落结构**：[1](https://github.com/PowerShell/PowerShell-RFC/tree/master/CommunityCall/notes)、[2](https://github.com/cassiocassio/bristlenose)；.vtt 是[官方文档里的例子](https://learn.microsoft.com/graph/api/calltranscript-get) |
+| Google Meet | .docx、文字（会跳过前面 Gemini 写的摘要） | **真实文件的内容**：[1](https://github.com/akash-network/community/tree/main/sig-chain/meetings)、[2](https://github.com/cassiocassio/bristlenose) |
+| Otter | .txt | **真实导出文件**：[1](https://github.com/ila/TUM) |
+| 其它 | SRT、WebVTT、`姓名：内容`、`[00:01:02] 姓名：内容`、网页上复制的「姓名 / 时间 / 正文」各占一行 | 通用写法 |
+
+.docx 都是用测试里自己拼的文件验证的，没有拿到过上面任何一家的原始 .docx。文字可以是 UTF-8、UTF-16 或 GBK；.docx 解压后最多 40 MB。PDF、.doc、表格和录音会说明为什么不行、该怎么换。
 
 ## 两种会议流程
 
@@ -130,13 +151,15 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 
 - 关口漏判的名字会以明文留在公开层，加密帮不上忙（见 EmberBench 的结果）。mock 模式的去名质量很差，只用于测试。
 - 去名只认名字。改写过的私事、能让熟人猜出是谁的细节，仍可能留在公开层；审阅时 `edit` 会拦下直接写出的封存内容，但认不出换了说法的转述。
-- 个人链接的派生密钥需要浏览器支持 X25519 和 Ed25519：Chrome 159、Edge 159、Firefox 157 和 Chromium 151 实测可用；**Safari 没有测过**。
+- 浏览器：X25519 和 Ed25519 先用浏览器自带的（Chrome 133 / 137、Firefox 130 / 129、Safari 17 起），没有的话载入 `ember/seal/vendor/` 里的 noble-curves（36 KB，MIT），两边的链接和文件完全通用。实测能打开个人链接：Chromium 89、101、120、156，Firefox 119、157，Playwright 的 WebKit 17.4、27.2（Windows 版，不等于 Safari）。**没有在 Safari、iPhone、安卓手机上测过，也没有在微信、飞书、钉钉、QQ 里测过**，聊天软件的情况只用它们的浏览器标识模拟过。重测：`node ember-hub/tool/browser-matrix.mjs`。
+- WebCrypto 只在 https 或 localhost 上可用；用 http 打开别的电脑上的 hub，会看到一页说明。
+- 聊天软件会改链接、清存储、拦下载：能认出来的会给出办法，认不出来的没有办法。
+- JavaScript 版的曲线运算不是常数时间的，所以有自带的就不用它。
 - 不做密钥轮换、多设备同步、前向保密。重新封存后，已经下载的旧文件仍能被旧收件人打开；「重置认领」不能收回别人已经下载过的文件。
 - 丢了钥匙（清浏览器数据又没备份）就打不开封给你的内容；用同一个显示名再生成一把钥匙，是另一个身份。
 - 演示身份（`.data/ember-hub/demo/identities.json`）连私钥一起存在磁盘上，只用于本机演示；`EMBER_HUB_DEMO=1` 时服务器会把它们发给浏览器。
 - 本地运行时只监听 127.0.0.1，没有 HTTPS、没有限流；跨站写请求按 Origin 拒绝。要给别人用，用下面的公开模式，别把本地的端口直接开出去。
 - 处理任务在服务器进程内存里跑。处理中途重启：服务器启动时会用保存的转写（`meetings/<id>.transcript.json`，封存成功后即删除）重新处理；转写不在了就标成失败，组织者在会议页点「重试」。
-- 解析器只有一份：`ember/seal/transcript.mjs`（WebVTT / SRT / 纯文本 / 时间戳），hub 和 seal CLI 共用。
 
 ## 目录
 
@@ -151,7 +174,8 @@ ember-hub/
   (ember/seal/review.mjs  审阅：buildReview / applyReview；link.mjs 个人链接；box.mjs 加密给组织者的草稿)
   server/seal-adapter.mjs  ember/seal 的唯一入口
   web/                   单页应用（原生 JS/CSS）：app.js（路由和其余页面）、review.js（过目）、share.js（发给大家）、
-                         personal.js（个人链接页）、draft.js（草稿与加密笔记）、reading.js（读纪要的一页）、core.js、i18n.js（全部文字）、keystore.js
+                         personal.js（个人链接页）、import.js / filetext.js / zip.js（读文件、填名字）、export.js / docx.js / clip.js（带走）、
+                         inapp.js（聊天软件里）、boot.js（最先运行：打不开时说明原因）、reach-strings.js（这几页的文字）、draft.js（草稿与加密笔记）、reading.js（读纪要的一页）、core.js、i18n.js（全部文字）、keystore.js
   tool/demo.mjs          演示数据
   test/                  node:test 单元测试 + Playwright 端到端
 ```

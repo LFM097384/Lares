@@ -526,3 +526,14 @@ textarea.rv-ta { min-height: 84px; font: 400 16px/1.6 var(--serif); field-sizing
   .print-only { display: block; font-size: 8.5pt; color: #444; margin: 20pt 0 0; }
   .signed { margin-top: 8pt; padding-top: 8pt; font-size: 8.5pt; } .signed .stamp { width: 20pt; height: 20pt; }
 }
+
+/* ---- taking the minutes elsewhere, importing, chat apps (export.js, import.js, inapp.js) ---- */
+.tk-pick { border: 0; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; } .tk-pick legend { padding: 0 0 4px; color: var(--muted); } .tk-pick label { display: flex; gap: 9px; align-items: center; font-size: 14.5px; cursor: pointer; } .tk-pick input { accent-color: var(--ember); margin: 0; }
+.tk-warn { margin: 0 0 12px; color: var(--muted); } .tk-warn:empty { display: none; } .tk-warn.on { color: var(--err); background: var(--err-soft); padding: 9px 12px; border-left: 3px solid var(--wax); }
+.take-acts { display: grid; gap: 8px; } .take-acts [hidden] { display: none; } .take-acts .btn { justify-content: center; } .reading-take { max-width: 760px; margin: 0 auto 22px; } .reading-take .take-acts { display: flex; flex-wrap: wrap; } .reading-take .label { margin-top: 0; }
+.im-names { margin-top: 12px; } .im-voice { display: grid; grid-template-columns: 150px minmax(0, 220px) minmax(0, 1fr); gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--line); align-items: start; } .im-label { display: grid; padding-top: 8px; }
+.im-quotes { margin: 0; padding: 0; list-style: none; font: 400 15px/1.5 var(--serif); } .im-quotes li { padding: 2px 0 2px 12px; border-left: 2px solid var(--line-2); margin-bottom: 6px; overflow-wrap: anywhere; }
+.im-shape { margin: 8px 0 14px; padding: 10px 12px; background: var(--sheet); font: 13px/1.55 var(--mono); white-space: pre-wrap; } .im-skipped { margin-top: 12px; } .im-skipped ul { margin: 6px 0 0; padding-left: 18px; } .sunk .field .input { margin-top: 6px; }
+.ia-steps { margin: 8px 0 12px; padding-left: 20px; font-size: 14px; } .ia-steps li { padding: 2px 0; } .by-hand { min-height: 180px; margin: 10px 0; }
+@media (max-width: 720px) { .im-voice { grid-template-columns: minmax(0, 1fr); } .im-label { display: flex; gap: 10px; align-items: baseline; padding: 0; } }
+@media print { .take, .reading-take { display: none; } }
