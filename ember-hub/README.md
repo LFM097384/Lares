@@ -2,7 +2,7 @@
 
 同一份会议纪要发给所有人；每个人只解开自己有权看的那部分。
 
-> **最快体验（30 秒）**：在仓库根目录运行 `node ember-hub/index.mjs`，浏览器会打开 http://localhost:4180 。填一个显示名、点「生成我的钥匙」，再点「试试演示会议」：导入一场虚构的周会，你当组织者，处理完就能看到封存纪要。不需要装依赖；没有 DeepSeek key 也能跑（走 mock），有 key 的放法见下面「启动」。想看五个角色各看到什么：`node ember-hub/tool/demo.mjs --start`。
+> **最快体验（30 秒）**：在仓库根目录运行 `node ember-hub/index.mjs`，浏览器会打开 http://localhost:4180 。点「试试样例会议」：导入一场虚构的周会，你当组织者，写好以后先由你看一遍，再发布，每人一条链接。不用注册，不用装依赖；没有 DeepSeek key 也能跑（走 mock，写得很差，只看流程），有 key 的放法见下面「启动」。想直接看每个角色各看到什么：`node ember-hub/tool/demo.mjs --start`。
 
 炉灵（Ember）按查塔姆规则整理会议：**说了什么可以带出会议室，谁说的不可以。** Ember Hub 把炉灵的输出做成一个本地网页：去名后的公开层人人可读，其余内容按身份加密，封在同一个签了名的 JSON 文件里。
 
@@ -32,33 +32,40 @@ Set-Content .data/ember-hub/deepseek.env 'LARES_AI_LLM_KEY=sk-你的key'
 
 ```powershell
 node ember-hub/index.mjs                      # 空白的 hub，打开 http://localhost:4180
-node ember-hub/tool/demo.mjs --start          # 先灌演示会议（5 个演示身份、认领好座位），再以演示模式启动
+node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示会议，打印每个角色的链接，再以演示模式启动
 ```
 
-`demo.mjs --start` 处理一场会（真 DeepSeek 约 20 秒），打印每个演示身份的一键登录链接（`/demo/ana`、`/demo/tomas`……），然后在同一个窗口里起服务；Ctrl+C 停止。加 `--zh` 用中文周会。每运行一次就多一场演示会议。不带 `--start` 只灌数据，之后用 `$env:EMBER_HUB_DEMO='1'; node ember-hub/index.mjs` 启动。详见 [DEMO.md](DEMO.md)。
+`demo.mjs --start` 处理一场会（真 DeepSeek 约 20–40 秒）、直接发布（跳过「过目」，只为演示），打印每个角色一条链接：组织者（`/demo/ana` 登录）、两位发言人和一位没发言的人（个人链接）、外人（公开链接），然后在同一个窗口里起服务；Ctrl+C 停止。加 `--zh` 用中文周会。每运行一次就多一场演示会议。不带 `--start` 只灌数据，之后用 `$env:EMBER_HUB_DEMO='1'; node ember-hub/index.mjs` 启动。详见 [DEMO.md](DEMO.md)。
 
-其它环境变量：`EMBER_HUB_PORT`（缺省 4180）、`EMBER_HUB_DATA`（缺省 `.data/ember-hub`，key 文件也从这里读）、`EMBER_HUB_DEMO=1`（允许「以演示用户登录」）、`EMBER_HUB_FLOW=links`（新会议缺省走审阅 + 个人链接）、`EMBER_HUB_NO_OPEN=1`（不自动开浏览器）。
+其它环境变量：`EMBER_HUB_PORT`（缺省 4180）、`EMBER_HUB_DATA`（缺省 `.data/ember-hub`，key 文件也从这里读）、`EMBER_HUB_DEMO=1`（允许「以演示用户登录」）、`EMBER_HUB_FLOW=legacy`（新会议走以前的「认领座位」流程；缺省是审阅 + 个人链接）、`EMBER_HUB_NO_OPEN=1`（不自动开浏览器）。
 
-测试：`node --test ember-hub/`（解析器、API 与登录、认领与重封、公开分享、Playwright 端到端）。真 DeepSeek 的端到端：`$env:EMBER_HUB_E2E_REAL='1'; node --test ember-hub/test/e2e.test.mjs`。截图写到 `.data/ember-hub/shots/`。
+测试：`node --test ember-hub/`（解析器、API 与登录、发布与个人链接、旧的认领流程、Playwright 端到端；新流程的浏览器测试在 `test/links.test.mjs`）。真 DeepSeek 的端到端：`$env:EMBER_HUB_E2E_REAL='1'; node --test ember-hub/test/e2e.test.mjs`。截图写到 `.data/ember-hub/shots/`。
 
 ## 使用流程
 
-1. **生成钥匙。** 第一次打开，填一个显示名，浏览器生成两对密钥（X25519 加解密、Ed25519 签名），存在本机 IndexedDB。可以「备份我的钥匙」（下载 JSON）和「从备份恢复」。页面显示一个短指纹。
-2. **导入会议。** 「新会议」里拖入或粘贴转写。支持 Zoom / Teams / Google Meet 导出的 WebVTT（含 `<v 姓名>` 声音标签）、带「姓名：」的 SRT、「姓名：内容」的纯文本（含 Teams 复制粘贴的「姓名  0:03」格式）。页面先显示识别到的发言人，可以选「其中哪一位是你」。
-3. **交给炉灵。** 服务器在后台跑真实的炉灵管道（DeepSeek 去名、写纪要），再按身份封存；页面实时显示四步进度：解析、去名、撰写、封存。真 DeepSeek 处理演示周会约 20 秒。
-4. **发认领链接（旧流程；新流程见下面「两种会议流程」）。** 每个发言人标签一条 `/claim/<token>` 链接，或者一条统一的「认领座位」链接（`/seat/<token>`，每人自己选，也可以选「我在场，但没有发言」）。有人认领，服务器就用 `resealFor` 重新封存；没人认领的座位，什么都不会封给他。
-5. **打开纪要。** 浏览器下载封存文件，用自己的私钥在本地解开。「查看身份」可以切到「组外的人看到的」：这是真正的公开版文件（封条全部去掉）用空钥匙打开的结果，不是前端假装隐藏。
-   图例旁的「你解开了 N 个封条 ⓘ」：点 ⓘ 看明细，只按你自己能知道的类型拆（会内片段、名字、你的归属、人数统计）；其余封条的类型对你是加密的，只说明它们属于别人（各自发言人的归属、或只给组织者的统计），看不到是正常的。
-6. **导出与分享。** 下载封存文件（`.ember.json`，可以随便转发，别人读到什么取决于他的钥匙）；或者「下载我能看到的文本（.md）」：人读的版本，议题名和标签按界面语言（系统议题「会内事项 / Room-only」也一样，文件里存的值不变）；组织者可以生成公开链接 `/p/<token>`，无需登录，只含公开层。
-7. **会内层也不写是谁说的。** 参会者看到的敏感片段（私事、未发表的数字）一律用「一位参会者」指代，不出现人名；「谁说的」只存在于封给发言人本人的归属封条里（「你说的」）。每个视图顶部有一行说明你是谁、能看到什么，以及可折叠的「这份纪要怎么读」。
-8. **第一次用。** 书架为空时点「试试演示会议」：导入虚构的实验室周会，你当组织者（主持人那一席），有 DeepSeek key 就走真处理。
-9. **问答。** 「问答」把你能解开的所有纪要作为上下文交给 DeepSeek，答案流式返回，并标出引用了哪几场会。**你的 AI 只看得到你能解开的内容。** 同一个问题「我在预算上说了什么？」，发言人得到自己的原话，组外的人只得到不带归属的内容。
+**组织者**
+
+1. **导入。** 拖入或粘贴文字记录：Zoom / Teams / Google Meet 导出的 WebVTT、带「姓名：」的 SRT、一行一句的「姓名：内容」。填标题，选哪一位是你。浏览器在这时悄悄做一把钥匙（两对密钥，X25519 加解密、Ed25519 签名，存在 IndexedDB），不问名字。
+2. **等半分钟左右。** 进度条的六步对应真实的模型调用：换代号、写第一稿、逐句对照、找会内的话、再核一遍、加密保存。
+3. **过目（`/m/<id>`）。** 版面就是大家会读到的那一页，封着的地方对你可见并带火漆。点一条，旁边是它依据的原话；可以改文字、封起一段（鼠标拖选、触屏选字，或键盘 Shift + 方向键）、公开、整条封起、删掉、改议题名、改标题，每一步都能撤销。「外人会读到的」随时能看。没发布的改动加密后存在服务器上，刷新、换设备（用备份的钥匙）都在。
+4. **发给大家（`/m/<id>/share`）。** 改名字、加上没发言的人、去掉不发的人，然后发布。每人一条链接，可以复制成一条写好的消息（用会议的语言）。公开链接另放一处。没有「复制全部」：一次贴出所有人的链接正是最容易出的错。
+5. **以后回来。** 链接都还在；改内容、加人、去掉人、换新链接，再发布一次生效。这时页面会提醒存一份钥匙备份：没有这把钥匙，草稿和链接谁也找不回来。
+
+**收到链接的人（`/v/<id>#k=…`）**
+
+- 点开就是自己的那一份，不用账号。钥匙读完就从地址栏拿掉，放进这个标签页的 `sessionStorage`，所以刷新还能开。
+- 「收在这个浏览器里」把钥匙存进 IndexedDB，之后在书架里找得到，也能用于「问答」（要先点一下做一把自己的钥匙，匿名访客不能提问）。
+- 少了钥匙、钥匙坏了、被去掉了、会议删了、浏览器太旧、连不上：各有一页，说明发生了什么、接下来怎么办。
+
+**问答。** 把你能打开的所有纪要（自己的会、收下的链接、公开链接）作为上下文交给 DeepSeek，流式回答并标出来源。
+
+**旧会议**照常能打开；组织者在会议页可以选择改用个人链接，不改也行。
 
 ## 两种会议流程
 
-| | `links`（新：审阅 + 个人链接） | `legacy`（旧：认领座位） |
+| | `links`（缺省：审阅 + 个人链接） | `legacy`（以前的：认领座位） |
 |---|---|---|
-| 怎么选 | 建会时带 `flow:"links"`，或启动时设 `$env:EMBER_HUB_FLOW='links'` 改缺省值 | 目前的缺省值，等新界面上线后去掉 |
+| 怎么选 | 缺省 | 建会时带 `flow:"legacy"`，或启动时设 `$env:EMBER_HUB_FLOW='legacy'` |
 | 处理完的状态 | `review`（未发布），组织者审阅后发布，变成 `ready` | 直接 `ready` |
 | 收件人要做什么 | 打开一条链接，不用注册 | 生成钥匙、认领座位 |
 | 磁盘上的私密源数据 | 只有加密给组织者的密文 | **明文** `meetings/<id>.source.json` |
@@ -71,7 +78,7 @@ node ember-hub/tool/demo.mjs --start          # 先灌演示会议（5 个演示
 
 **组织者。** 转写是组织者提供的，链接也是组织者的浏览器生成的，所以**组织者在技术上能打开每个人的版本**，审阅页也会直接给他看原话和说话人。「组织者看不到谁说了什么」只对封存文件里他自己的那一版成立（他只看到每个议题有几个人发言），对手里有转写的人不成立。组织者还可以改写、解封或删掉任何一条；文件上 Ember 的签名证明的是「这一版由这台服务器发布，之后没被改过」，不证明内容忠于会议。
 
-**拿到个人链接的人。** 链接 `/v/<会议 id>#k=<种子>` 是**不记名的秘密：谁拿到，谁就能读那个人的版本**，包括「你说的」。浏览器不会把 `#` 后面的部分发给服务器，但它会留在浏览器历史、聊天记录和邮件里。以后注册账号的人可以把这把钥匙存进自己的钥匙串，不需要服务器重新封存。
+**拿到个人链接的人。** 链接 `/v/<会议 id>#k=<种子>` 是**不记名的秘密：谁拿到，谁就能读那个人的版本**，包括「你说的」。浏览器不会把 `#` 后面的部分发给服务器，但它会留在聊天记录和邮件里。页面读到钥匙以后会把它从地址栏和「后退」列表里拿掉，**但 Chrome 的历史记录里仍会留下第一次打开时的完整地址**（实测；网页没有办法删它），所以用公用电脑看完要清浏览记录。以后注册账号的人可以把这把钥匙存进自己的钥匙串，不需要服务器重新封存。
 
 **组外的人。** `GET /api/v/<会议 id>` 不需要登录，返回的就是封存文件本身：公开层加密文，没有别的。会议 id 是 144 位随机数，猜不到；拿到 id 而没有种子的人，看到的是公开层。能推断出什么，见下面「元数据」。
 
@@ -105,7 +112,7 @@ node ember-hub/tool/demo.mjs --start          # 先灌演示会议（5 个演示
 
 ### 审阅的提示能抓到多少
 
-`buildReview` 的 `flags` 是提醒，不是保证。用真 DeepSeek 跑演示周会，规则定稿之后的那一次：43 条有公开文字的条目里，人工逐条核对有 6 条不准确，中、高等级的提示抓到其中 2 条。**没有提示的条目也要看。**
+`buildReview` 的 `flags` 是提醒，不是保证。在没有参与调试的三场会上（[ember/seal/eval](../ember/seal/eval/README.md)），66 条里有 4 条不准确，约十六分之一，中、高等级的提示一条也没抓到。审阅页把这个数字直接写给组织者看。**没有提示的条目也要看。**
 
 ## 局限
 
@@ -130,7 +137,8 @@ ember-hub/
   server/store.mjs       .data/ember-hub/ 下的 JSON 文件
   (ember/seal/review.mjs  审阅：buildReview / applyReview；link.mjs 个人链接；box.mjs 加密给组织者的草稿)
   server/seal-adapter.mjs  ember/seal 的唯一入口
-  web/                   单页应用（原生 JS/CSS）：app.js、i18n.js（全部中英文文字）、keystore.js、style.css
+  web/                   单页应用（原生 JS/CSS）：app.js（路由和其余页面）、review.js（过目）、share.js（发给大家）、
+                         personal.js（个人链接页）、draft.js（草稿与加密笔记）、reading.js（读纪要的一页）、core.js、i18n.js（全部文字）、keystore.js
   tool/demo.mjs          演示数据
   test/                  node:test 单元测试 + Playwright 端到端
 ```
@@ -148,8 +156,9 @@ ember-hub/
 | POST | `/api/parse` | `{transcript}` → 格式、发言人、段数（导入前预览） |
 | GET | `/api/meetings` | 与我有关的会议（带我的角色）+ 我打开过的公开分享 |
 | POST | `/api/meetings` | `{title, date, lang: auto/zh/en, transcript, myLabel?, flow?: links/legacy}`（或直接 text/plain 正文），后台处理 |
-| GET | `/api/meetings/:id/draft` | links，组织者：`{box, notes, status, revision}`。`box` 用 `openBox(me, box, {context:'draft:<id>'})` 打开，得到 `{v, source, decisions, recipients}` |
-| PUT | `/api/meetings/:id/notes` | links，组织者：`{box}`，浏览器加密给自己的笔记（例如各人的链接种子）；服务器打不开 |
+| GET | `/api/meetings/:id/draft` | links，组织者：`{box, notes, notesRev, status, revision}`。`box` 用 `openBox(me, box, {context:'draft:<id>'})` 打开，得到 `{v, source, decisions, recipients}` |
+| PUT | `/api/meetings/:id/notes` | links，组织者：`{box, base?}`，浏览器加密给自己的笔记（各人的链接种子、没发布的改动）；服务器打不开。`base` 是上次读到的 `notesRev`，对不上就 409 `notes_changed` |
+| PATCH | `/api/meetings/:id` | 组织者：`{title}`；下次发布时写进文件 |
 | POST | `/api/meetings/:id/publish` | links，组织者：`{source, decisions, recipients:[{label\|null, pub}]}` → `{meetingId, revision, path, …}`；重新发布是同一个调用 |
 | POST | `/api/meetings/:id/convert` | 组织者：旧会议转成 links |
 | DELETE | `/api/meetings/:id` | 组织者：删除会议的全部文件 |

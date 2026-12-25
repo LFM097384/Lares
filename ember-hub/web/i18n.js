@@ -351,6 +351,10 @@ export const STRINGS = {
     'rv.empty': '已经一条不剩了。按「撤销」可以找回来。',
     'rv.outsiderNote': '没到场的人读到的就是这样。盖着火漆的地方，他们打不开。',
     'rv.unsaved': '这条还没保存。先保存或取消。',
+    'rv.editHowSealed': '这条整条封着，改完还是封着，外人看不到。',
+    'rv.err.sealedElsewhere': '另一条里也封着同样的内容，这里改不了。请先删掉其中一条。',
+    'rv.move': '这条现在是公开的，放到哪个议题下面？',
+    'rv.movePick': '请选一下',
     // 审阅时的提示(代码来自 ember/seal/review.mjs)
     'f.name-in-public': '外人会读到一个私人的名字：{x}',
     'f.possible-name': '这是不是某个人的名字？{x}',
@@ -483,6 +487,7 @@ export const STRINGS = {
     'v.open': '打开',
     'v.own': '你自己也有会要整理？',
     'v.ownLink': '导入一场会议',
+    'v.shared': '用的是公用电脑？看完请清掉浏览记录，完整的链接可能还留在里面。',
     // 旧流程:认领座位
     'claim.title': '你参加了这场会吗？',
     'claim.qPre': '你在这场会里的名字是',
@@ -869,6 +874,10 @@ export const STRINGS = {
     'rv.empty': 'There are no points left. Use Undo to bring them back.',
     'rv.outsiderNote': 'This is what people who were not there will read. They cannot open what is under the wax.',
     'rv.unsaved': 'This point is not saved yet. Save or cancel it first.',
+    'rv.editHowSealed': 'The whole point is sealed and stays sealed after you save. Outsiders cannot see it.',
+    'rv.err.sealedElsewhere': 'Another point has the same words sealed, so this cannot be saved. Remove one of the two first.',
+    'rv.move': 'This point is public now. Which heading should it go under?',
+    'rv.movePick': 'Please choose',
     // 审阅时的提示(代码来自 ember/seal/review.mjs)
     'f.name-in-public': 'Outsiders would read a private name: {x}',
     'f.possible-name': 'Is this someone’s name? {x}',
@@ -1001,6 +1010,7 @@ export const STRINGS = {
     'v.open': 'Open',
     'v.own': 'Have a meeting of your own to write up?',
     'v.ownLink': 'Import a meeting',
+    'v.shared': 'On a shared computer? Clear the browsing history when you are done. The full link may still be in it.',
     // 旧流程:认领座位
     'claim.title': 'Were you in this meeting?',
     'claim.qPre': 'In this meeting, you were',

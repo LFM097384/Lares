@@ -61,7 +61,7 @@ test('links flow in the browser: review, publish, three people and an outsider, 
     const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opts });
     await en(c);
     c.on('request', (r) => sent.push([r.url(), r.postData() || '', JSON.stringify(r.headers())].join('\n')));
-    c.on('page', (p) => { p.setDefaultTimeout(15_000); p.on('pageerror', (e) => errors.push(e.message)); });
+    c.on('page', (p) => { p.setDefaultTimeout(15_000); p.on('pageerror', (e) => errors.push(`${e.message} ${e.stack}`)); });
     return c;
   };
   try {
@@ -138,10 +138,19 @@ test('links flow in the browser: review, publish, three people and an outsider, 
     assert.ok((await reviewText(org)).includes(AWAY));
     await org.click('#undo');
     assert.ok(!(await reviewText(org)).includes(AWAY));
-    // 整条封起 → 撤销(Ctrl+Z)
+    // 整条封起 → 封着的也能改(改完还是封着)→ 公开以后能放回别的议题 → 一步步撤销
     r = await openRow(org, ROOM);
     await r.locator('[data-act=sealBlock]').click();
     assert.ok((await reviewText(org)).includes(`{${ROOM}}`));
+    r = await openRow(org, ROOM); await r.locator('[data-act=edit]').click();
+    assert.equal(await org.inputValue('#edit-text'), ROOM);
+    await org.fill('#edit-text', 'The reading group wants the attic.'); await org.click('#edit-save');
+    assert.ok((await reviewText(org)).includes('{The reading group wants the attic.}'));
+    await (await openRow(org, 'wants the attic')).locator('[data-unseal]').click();
+    await org.selectOption('#move-to', { index: 1 });
+    assert.equal(await org.evaluate(() => [...document.querySelectorAll('.topic h2')].some((h) => /Room-only/.test(h.textContent))), false);
+    for (let i = 0; i < 3; i++) await org.click('#undo');
+    await org.locator('.rblock.on .src-btn, .src-btn').first().focus();
     await org.keyboard.press('Control+z');
     assert.ok((await reviewText(org)).includes(ROOM));
     // 删掉 → 撤销 → 重做

@@ -30,6 +30,8 @@ function flagsOf(b) {
 }
 const say = (f) => (f.code === 'masked-word' ? t('f.masked-word', { x: f.x }) : flagText(f));
 
+const wholeSeal = (b) => (b.seals.length === 1 && b.text.trim() === `⟦${b.seals[0].id}⟧` ? b.seals[0] : null); // 整条封着的条目
+
 // ---------- 编辑框里的封条:⟦b3.1⟧ 写成〔封1〕 ----------
 function editable(b) {
   const parts = reviewParts(b.text), seals = [...new Set(parts.filter((p) => p.sealId).map((p) => p.sealId))];
@@ -172,7 +174,7 @@ export async function screenReview(id, m, { go }) {
       h('button', { class: 'btn sm', type: 'button', 'data-unseal': s.id, onclick: () => act('unseal', [{ type: 'unseal', sealId: s.id }]) }, t('rv.unseal')))));
   }
   function panel(b) {
-    const flags = flagsOf(b).filter((f) => f.code !== 'keyword-seal'), whole = b.seals.length === 1 && b.text.trim() === `⟦${b.seals[0].id}⟧`;
+    const flags = flagsOf(b).filter((f) => f.code !== 'keyword-seal'), whole = !!wholeSeal(b);
     const box = h('div', { class: 'rv-side', id: `side-${b.id}`, role: 'region', 'aria-label': t('rv.sideOf') });
     if (panelMode !== 'view') { box.append(editor(b, panelMode)); return box; }
     if (note?.bid === b.id) box.append(h('div', { class: 'banner rv-note', id: 'elsewhere' }, h('p', {}, t('rv.elsewhere', { x: note.words, n: note.n })),
@@ -180,6 +182,10 @@ export async function screenReview(id, m, { go }) {
     if (flags.length) box.append(h('ul', { class: 'rv-flags' }, flags.map((f) => h('li', { 'data-flag': f.code }, say(f)))));
     box.append(h('h3', { class: 'label' }, t('rv.lines')), quotes(b));
     const s = sealsOf(b); if (s) box.append(s);
+    if (isRoomTopic(b.topic) && !whole) { // 从「会内事项」里公开出来的一条:标题不再合适,让它回到该去的议题
+      const sel = h('select', { class: 'input', id: 'move-to', onchange: () => act('topic', [{ type: 'edit', blockId: b.id, topic: sel.value }]) }, h('option', { value: '' }, t('rv.movePick')), [...new Set(R.blocks.map((x) => x.topic))].filter((x) => !isRoomTopic(x)).map((x) => h('option', { value: x }, x)));
+      box.append(h('div', {}, h('label', { class: 'field', for: 'move-to' }, t('rv.move')), sel));
+    }
     box.append(h('div', { class: 'rv-acts' },
       h('button', { class: 'btn sm', type: 'button', 'data-act': 'edit', onclick: () => { panelMode = 'edit'; repanel('textarea'); } }, t('rv.edit')),
       whole ? null : h('button', { class: 'btn sm', type: 'button', 'data-act': 'pick', onclick: () => { panelMode = 'pick'; repanel('textarea'); } }, t('rv.pick')),
@@ -193,7 +199,7 @@ export async function screenReview(id, m, { go }) {
   }
   // 改文字 / 只选不改(键盘和触屏都能在这里选中要封的字)
   function editor(b, kind) {
-    const E = editable(b), pick = kind === 'pick', err = h('div', { class: 'rv-err', role: 'alert' });
+    const hidden = wholeSeal(b), E = hidden ? { shown: hidden.plaintext, seals: [], raw: (s) => s, token: () => '' } : editable(b), pick = kind === 'pick', err = h('div', { class: 'rv-err', role: 'alert' });
     const ta = h('textarea', { class: 'input rv-ta', id: 'edit-text', 'aria-label': t(pick ? 'rv.pickLabel' : 'rv.editLabel'), rows: 5, inputmode: pick ? 'none' : null, 'data-pick': pick }); ta.defaultValue = E.shown;
     const close = () => { panelMode = 'view'; repanel('[data-act]'); };
     const lost = h('p', { class: 'small err-text', hidden: true });
@@ -202,14 +208,21 @@ export async function screenReview(id, m, { go }) {
     else ta.oninput = () => { const gone = E.seals.filter((s) => !ta.value.includes(E.token(s))); lost.hidden = !gone.length; lost.textContent = t('rv.lostSeal', { x: gone.map(E.token).join(' ') }); };
     const save = (extra = []) => {
       let text = E.raw(ta.value).trim();
+      if (hidden) { // 整条封着的:同一步里打开、改、再封上,中间哪一版都不会公开
+        if (text === hidden.plaintext.trim()) return close();
+        const flat = text.replace(/[\u0000-\u001f\u007f]+/g, ' ');
+        try { D.push('edit', [...extra, { type: 'unseal', sealId: hidden.id }, { type: 'edit', blockId: b.id, text: flat }, { type: 'seal', blockId: b.id, start: 0, end: flat.length }]); note = null; after(t('rv.done.edit'), { undoable: true }); }
+        catch (e) { if (!(e instanceof ReviewError)) throw e; err.replaceChildren(h('p', { class: 'small err-text' }, t(e.code === 'exposes_sealed' ? 'rv.err.sealedElsewhere' : 'rv.err.bad_text'))); }
+        return;
+      }
       if (extra.length) for (const x of extra) { const s = b.seals.find((y) => y.id === x.sealId); if (s) text = text.split(`⟦${s.id}⟧`).join(s.plaintext); }
       if (!extra.length && text === b.text) return close();
       try { D.push('edit', [...extra, { type: 'edit', blockId: b.id, text }]); note = null; after(t('rv.done.edit'), { undoable: true }); }
       catch (e) {
         if (!(e instanceof ReviewError)) throw e;
         if (e.code === 'exposes_sealed') {
-          const hidden = R.blocks.flatMap((x) => x.seals).find((s) => s.id === e.sealId);
-          err.replaceChildren(h('div', { class: 'banner warn', id: 'exposes' }, h('p', {}, h('b', {}, t('rv.exposesT')), ' ', t('rv.exposes')), h('blockquote', {}, hidden?.plaintext || ''),
+          const secret = R.blocks.flatMap((x) => x.seals).find((s) => s.id === e.sealId);
+          err.replaceChildren(h('div', { class: 'banner warn', id: 'exposes' }, h('p', {}, h('b', {}, t('rv.exposesT')), ' ', t('rv.exposes')), h('blockquote', {}, secret?.plaintext || ''),
             h('p', { class: 'small' }, t('rv.exposesHow')), h('button', { class: 'btn sm', type: 'button', id: 'exposes-unseal', onclick: () => save([...extra, { type: 'unseal', sealId: e.sealId }]) }, t('rv.exposesUnseal'))));
         } else err.replaceChildren(h('p', { class: 'small err-text' }, t(`rv.err.${e.code}`) === `rv.err.${e.code}` ? t('err.generic', { e: e.code }) : t(`rv.err.${e.code}`)));
         err.scrollIntoView({ block: 'center' });
@@ -221,7 +234,7 @@ export async function screenReview(id, m, { go }) {
     };
     ta.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); (pick ? seal : save)(); } };
     return h('div', { class: 'rv-edit' }, h('h3', { class: 'label' }, t(pick ? 'rv.pickLabel' : 'rv.editLabel')), ta,
-      h('p', { class: 'small muted' }, t(pick ? 'rv.pickHow' : 'rv.editHow')),
+      h('p', { class: 'small muted' }, t(pick ? 'rv.pickHow' : hidden ? 'rv.editHowSealed' : 'rv.editHow')),
       E.seals.length ? h('ul', { class: 'small rv-tokens' }, E.seals.map((s) => h('li', {}, h('b', {}, E.token(s)), ' ', b.seals.find((x) => x.id === s)?.plaintext)), pick ? null : h('li', { class: 'muted' }, t('rv.tokenHow'))) : null, lost, err,
       h('div', { class: 'row' }, h('button', { class: 'btn primary sm', type: 'button', id: pick ? 'pick-seal' : 'edit-save', onclick: () => (pick ? seal() : save()) }, t(pick ? 'rv.sealSel' : 'rv.save')), h('button', { class: 'btn ghost sm', type: 'button', onclick: close }, t('common.cancel'))));
   }
@@ -245,7 +258,7 @@ export async function screenReview(id, m, { go }) {
   function fit() { const s = paper.querySelector('.rv-side'), a = paper.querySelector('.sheet'); if (!a) return; paper.style.minHeight = ''; if (s && wide()) { const need = s.getBoundingClientRect().bottom - paper.getBoundingClientRect().top; if (need > paper.offsetHeight) paper.style.minHeight = `${Math.ceil(need)}px`; } }
   function point(b, prevKind) {
     const heads = flagsOf(b).filter((f) => f.severity !== 'low').sort((x, y) => RANK[x.severity] - RANK[y.severity]);
-    const whole = b.seals.length === 1 && b.text.trim() === `⟦${b.seals[0].id}⟧`;
+    const whole = !!wholeSeal(b);
     return h('div', { class: `block rblock k-${b.kind}${whole ? ' whole' : ''}`, 'data-block': b.id },
       prevKind === b.kind ? h('span', { class: 'kind-h', 'aria-hidden': 'true' }) : h('span', { class: 'kind-h' }, kindLabel(b.kind)),
       h('div', { class: 'rmain' },
@@ -259,10 +272,10 @@ export async function screenReview(id, m, { go }) {
     const list = [...R.flags.map((f) => ({ f, title: true })), ...R.blocks.flatMap((b) => { const f = flagsOf(b).filter((x) => x.severity !== 'low').sort((x, y) => RANK[x.severity] - RANK[y.severity])[0]; return f ? [{ f, b }] : []; })]
       .sort((x, y) => RANK[x.f.severity] - RANK[y.f.severity]);
     if (!list.length) return null;
-    const label = (b) => { const s = reviewParts(b.text).map((p) => (p.sealId ? b.seals.find((x) => x.id === p.sealId)?.plaintext || '' : p.text)).join(''); return s.length > 34 ? `${s.slice(0, 34).trim()}…` : s; };
+    const label = (b) => { const s = reviewParts(b.text).map((p) => (p.sealId ? b.seals.find((x) => x.id === p.sealId)?.plaintext || '' : p.text)).join(''); return s; };
     const row = ({ f, b, title }) => h('li', {}, h('button', { class: 'link', type: 'button', 'data-look': b?.id || 'title', onclick: () => { if (title) return editTitle(); select(b.id); const el = paper.querySelector(`[data-block="${b.id}"]`); el.scrollIntoView({ block: 'center' }); el.querySelector('.src-btn').focus({ preventScroll: true }); } }, title ? t('rv.theTitle') : label(b)), h('span', { class: 'muted' }, say(f)));
-    const more = list.slice(5);
-    return h('section', { class: 'rv-look', id: 'look' }, h('h2', { class: 'label' }, t('rv.look', { n: list.length })), h('ol', {}, list.slice(0, 5).map(row)), more.length ? h('details', {}, h('summary', { class: 'small' }, t('rv.lookMore', { n: more.length })), h('ol', {}, more.map(row))) : null);
+    const more = list.slice(3);
+    return h('section', { class: 'rv-look', id: 'look' }, h('h2', { class: 'label' }, t('rv.look', { n: list.length })), h('ol', {}, list.slice(0, 3).map(row)), more.length ? h('details', {}, h('summary', { class: 'small' }, t('rv.lookMore', { n: more.length })), h('ol', {}, more.map(row))) : null);
   }
   function editTitle() {
     const input = h('input', { class: 'input', id: 'title-input', value: m.title, maxlength: 120 }), err = h('p', { class: 'small err-text', role: 'alert' });

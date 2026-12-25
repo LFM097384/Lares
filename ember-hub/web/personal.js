@@ -76,9 +76,9 @@ export async function screenPersonal(id, { go }) {
   }
   function saveBox(key, title, date) {
     const el = h('section', { class: 'v-save', id: 'v-save' });
-    const draw = (rec) => el.replaceChildren(h('h2', { class: 'label' }, t(rec ? 'v.savedT' : 'v.saveT')), h('p', { class: 'small' }, t(rec ? 'v.saved' : 'v.saveNote')),
+    const draw = (rec) => el.replaceChildren(...[h('h2', { class: 'label' }, t(rec ? 'v.savedT' : 'v.saveT')), h('p', { class: 'small' }, t(rec ? 'v.saved' : 'v.saveNote')), rec ? null : h('p', { class: 'small muted' }, t('v.shared')),
       rec ? h('div', { class: 'row' }, h('a', { class: 'btn sm', href: '/library', 'data-link': '', id: 'to-library' }, t('v.toLibrary')), h('a', { class: 'btn sm', href: '/ask', 'data-link': '', id: 'to-ask' }, t('m.askThis')), h('button', { class: 'link small', type: 'button', id: 'forget', onclick: async () => { await ks.removeLink(id); document.dispatchEvent(new Event('eh:saved')); draw(null); } }, t('v.forget')))
-        : h('button', { class: 'btn primary', type: 'button', id: 'save-link', onclick: async () => { const r = { meetingId: id, seed: key, title, date, savedAt: new Date().toISOString(), opened: true }; try { await ks.saveLink(r); } catch (e) { toast(t('err.generic', { e: e.message })); return; } document.dispatchEvent(new Event('eh:saved')); draw(r); el.querySelector('#to-library').focus(); } }, t('v.save')));
+        : h('button', { class: 'btn primary', type: 'button', id: 'save-link', onclick: async () => { const r = { meetingId: id, seed: key, title, date, savedAt: new Date().toISOString(), opened: true }; try { await ks.saveLink(r); } catch (e) { toast(t('err.generic', { e: e.message })); return; } document.dispatchEvent(new Event('eh:saved')); draw(r); el.querySelector('#to-library').focus(); } }, t('v.save'))].filter(Boolean));
     draw(saved?.seed === key ? saved : null);
     return el;
   }

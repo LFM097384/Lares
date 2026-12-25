@@ -222,7 +222,7 @@ function screenNew() {
   let timer, speakers = [], seq = 0, touched = false, chose = false;
   title.oninput = () => { touched = true; };
   me.onchange = () => { chose = true; };
-  const loadFile = async (f) => { ta.value = await f.text(); fname.textContent = f.name; if (!touched) title.value = f.name.replace(/\.(vtt|srt|txt)$/i, '').replace(/\.(zh|en)$/i, '').replace(/[_-]+/g, ' ').trim(); preview(); };
+  const loadFile = async (f) => { ta.value = await f.text(); fname.textContent = f.name; if (!touched) title.value = f.name.replace(/\.(vtt|srt|txt)$/i, '').replace(/\.(zh|en)$/i, '').replace(/[_-]+/g, ' ').trim().replace(/^[a-z]/, (c) => c.toUpperCase()); preview(); };
   fileIn.onchange = () => fileIn.files[0] && loadFile(fileIn.files[0]);
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
@@ -234,7 +234,7 @@ function screenNew() {
     try { await ensureKey(); r = await api('/api/parse', { method: 'POST', body: { transcript: ta.value } }); } catch (e) { if (my === seq) { rest.hidden = false; detect.replaceChildren(errorBanner(e)); } return; }
     if (my !== seq) return;
     speakers = r.speakers.filter((s) => s.label !== 'Unknown');
-    const heading = /^\uFEFF?\s*#\s+(.{2,80})$/m.exec(ta.value.slice(0, 400))?.[1]; // 纯文本第一行的「# 标题」
+    const heading = /^\uFEFF?\s*#\s+([^\n(（]{2,90})/.exec(ta.value.slice(0, 400))?.[1]; // 纯文本第一行的「# 标题」
     if (!touched && heading) title.value = heading.trim();
     const was = chose ? me.value : null;
     me.replaceChildren(h('option', { value: '?', disabled: true, selected: true, hidden: true }, t('new.mePick')), h('option', { value: '' }, t('new.meNone')), ...speakers.map((s) => h('option', { value: s.label }, s.label)));
