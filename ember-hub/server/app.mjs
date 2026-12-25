@@ -12,6 +12,8 @@ import { Store } from './store.mjs';
 import { parseTranscriptFile as parseTranscript } from '../../ember/seal/transcript.mjs';
 import { citedRefs } from './llm.mjs';
 import * as seal from './seal-adapter.mjs';
+import { Recordings, recordingRoutes } from './record/recordings.mjs';
+import { makeEngine } from './record/engine.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.join(HERE, '..', 'web');
@@ -55,7 +57,7 @@ const validPub = (p) => p && typeof p.id === 'string' && /^[\w-]{4,128}$/.test(p
 const pubOf = (u) => u && { id: u.id, name: u.name, encPub: u.encPub, sigPub: u.sigPub };
 
 // slowMs:每步之间人为停顿(只给测试截进度图用)
-export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0, defaultFlow = 'links' } = {}) {
+export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0, defaultFlow = 'links', engine = makeEngine({ dir: process.env.EMBER_HUB_SPEECH || path.join(dataDir, 'speech'), log }) } = {}) {
   const store = new Store(dataDir);
   // Ember 自己的签名身份(封存纪要由它签名)
   let ember = store.read('ember-identity.json', null);
@@ -244,6 +246,10 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     log(`meeting ${m.id} was interrupted and has no stored transcript: marked failed`);
   }
 
+  // recording: audio and everything about it lives in <data>/recordings/<id>/ until the names are confirmed
+  const recs = new Recordings({ dir: path.join(dataDir, 'recordings'), engine, log });
+  engine.onReady = () => recs.wake();
+
   function userFromReq(req) {
     const sid = /(?:^|;\s*)eh_sid=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
     const s = sid && store.sessions[sid];
@@ -309,6 +315,29 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       await reseal(m);
       send(res, 200, { ok: true, meetingId: m.id, ...roleOf(m, user) });
     });
+  }
+
+  /** A new meeting from a transcript; the work starts at once in the background. */
+  function createMeeting(user, b, origin) {
+    const parsed = parseTranscript(String(b.transcript || ''));
+    if (!parsed.lines.length) throw Object.assign(new Error('empty_transcript'), { status: 400, code: 'empty_transcript' });
+    if (b.labels?.some((l) => !parsed.speakers.includes(l))) throw Object.assign(new Error('bad_name'), { status: 400, code: 'bad_name' }); // a name the transcript format cannot carry
+    const title = String(b.title || '').trim().slice(0, 120) || 'Untitled meeting';
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : new Date().toISOString().slice(0, 10);
+    const lang = ['zh', 'en'].includes(b.lang) ? b.lang : 'auto';
+    const me = parsed.speakers.includes(b.myLabel) ? b.myLabel : null;
+    const flow = ['links', 'legacy'].includes(b.flow) ? b.flow : defaultFlow, links = flow === 'links';
+    const m = {
+      id: tok(links ? 18 : 9), flow, title, date, lang, ownerId: user.id, status: 'processing', createdAt: new Date().toISOString(), seatToken: links ? null : tok(), shareToken: null,
+      ...(links ? { speakerCount: parsed.speakers.length } : {}), // links flow: no speaker label is ever stored in the clear
+      speakers: links ? [] : parsed.speakers.map((label) => ({ label, token: tok(), claimedBy: label === me ? user.id : null })), attendees: [],
+      steps: STEPS.map((name) => ({ name, state: 'pending' })), format: parsed.format,
+    };
+    store.saveMeeting(m);
+    const lines = parsed.lines.map(({ speaker, text, t }) => ({ speaker, text, t }));
+    store.saveTranscript(m.id, { lines, organiserLabel: me });
+    setImmediate(() => processMeeting(m, lines, me));
+    return meetingDetail(m, user, origin);
   }
 
   async function api(req, res, url, user) {
@@ -386,8 +415,10 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       return d ? send(res, 200, { identity: d.identity, role: d.role }) : fail(res, 404, 'not_found');
     }
 
+    if (p === '/api/speech' && method === 'GET') return send(res, 200, engine.status()); // shown before the first key is made
     if (!user) return fail(res, 401, 'login_required');
     if (p === '/api/me' && method === 'GET') return send(res, 200, { user: pubOf(user) });
+    if (p === '/api/speech' || p.startsWith('/api/recordings')) return recordingRoutes({ recs, engine, req, res, url, user, send, body, start: (b) => createMeeting(user, b, origin) });
     if (p === '/api/parse' && method === 'POST') {
       const b = await body(req);
       const r = parseTranscript(String(b.transcript || ''));
@@ -406,24 +437,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     }
     if ((p === '/api/meetings' || p === '/api/meetings/sample') && method === 'POST') {
       const b = req._sample || await body(req);
-      const parsed = parseTranscript(String(b.transcript || ''));
-      if (!parsed.lines.length) return fail(res, 400, 'empty_transcript');
-      const title = String(b.title || '').trim().slice(0, 120) || 'Untitled meeting';
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : new Date().toISOString().slice(0, 10);
-      const lang = ['zh', 'en'].includes(b.lang) ? b.lang : 'auto';
-      const me = parsed.speakers.includes(b.myLabel) ? b.myLabel : null;
-      const flow = ['links', 'legacy'].includes(b.flow) ? b.flow : defaultFlow, links = flow === 'links';
-      const m = {
-        id: tok(links ? 18 : 9), flow, title, date, lang, ownerId: user.id, status: 'processing', createdAt: new Date().toISOString(), seatToken: links ? null : tok(), shareToken: null,
-        ...(links ? { speakerCount: parsed.speakers.length } : {}), // links flow: no speaker label is ever stored in the clear
-        speakers: links ? [] : parsed.speakers.map((label) => ({ label, token: tok(), claimedBy: label === me ? user.id : null })), attendees: [],
-        steps: STEPS.map((name) => ({ name, state: 'pending' })), format: parsed.format,
-      };
-      store.saveMeeting(m);
-      const lines = parsed.lines.map(({ speaker, text, t }) => ({ speaker, text, t }));
-      store.saveTranscript(m.id, { lines, organiserLabel: me });
-      setImmediate(() => processMeeting(m, lines, me));
-      return send(res, 201, meetingDetail(m, user, origin));
+      try { return send(res, 201, createMeeting(user, b, origin)); } catch (e) { if (!e.status) throw e; return fail(res, e.status, e.code); }
     }
     if ((mm = /^\/api\/meetings\/([\w-]+)(\/[\w/%.-]+)?$/.exec(p))) {
       const m = store.meeting(mm[1]);
@@ -551,7 +565,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       if (!seal.BROWSER_MODULES.has(name)) return false;
       file = path.join(seal.SEAL_DIR, name);
     } else {
-      const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+      const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '').replace(/^favicon\.ico$/, 'favicon.svg'); // some browsers ask for the .ico whatever the page says
       if (rel && /^[\w./-]+$/.test(rel) && !rel.includes('..')) file = path.join(WEB, rel);
     }
     if (!file || !existsSync(file) || !statSync(file).isFile()) {
@@ -580,5 +594,5 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     }
   });
 
-  return { server, store, ember, reseal, listen: (port = 4180, host = '127.0.0.1') => new Promise((r) => server.listen(port, host, () => r(server.address().port))), close: () => new Promise((r) => { for (const set of listeners.values()) for (const s of set) s.end(); server.closeAllConnections?.(); server.close(() => r()); }) };
+  return { server, store, ember, reseal, listen: (port = 4180, host = '127.0.0.1') => new Promise((r) => server.listen(port, host, () => r(server.address().port))), recs, engine, close: async () => { engine.close(); await recs.close(); return new Promise((r) => { for (const set of listeners.values()) for (const s of set) s.end(); server.closeAllConnections?.(); server.close(() => r()); }); } };
 }

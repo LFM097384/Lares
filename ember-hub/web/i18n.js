@@ -103,8 +103,8 @@ export const STRINGS = {
     'id.removeConfirm': '去掉以后，要用备份文件才能再打开你的会议。继续吗？',
     'id.removeConfirmNoBackup': '这把钥匙没有备份过。去掉以后，你导入的会议就再也打不开了。真的要去掉吗？',
     'lib.title': '我的书架',
-    'lib.empty': '书架还是空的。导入一场会议，炉灵帮你写成纪要，你看过以后再发给大家。',
-    'lib.new': '导入会议',
+    'lib.empty': '书架还是空的。录一场会议，或者导入文字记录，炉灵帮你写成纪要，你看过以后再发给大家。',
+    'lib.new': '新会议',
     'lib.public': '公开分享',
     'lib.publicNote': '你打开过的公开链接。你不在这些会里，只能读公开的部分。',
     'lib.claimed': '{n}/{m} 人已认领',
@@ -626,8 +626,8 @@ export const STRINGS = {
     'id.removeConfirm': 'You will need your backup file to open your meetings again. Continue?',
     'id.removeConfirmNoBackup': 'This key has never been backed up. Remove it and the meetings you imported can never be opened again. Remove it anyway?',
     'lib.title': 'My library',
-    'lib.empty': 'Nothing here yet. Import a meeting and Ember writes the minutes; you read them over, then send them out.',
-    'lib.new': 'Import a meeting',
+    'lib.empty': 'Nothing here yet. Record a meeting or import a transcript, and Ember writes the minutes; you read them over, then send them out.',
+    'lib.new': 'New meeting',
     'lib.public': 'Public shares',
     'lib.publicNote': 'Public links you have opened. You were not in these meetings, so you can read the public part only.',
     'lib.claimed': '{n}/{m} claimed',
@@ -1051,6 +1051,8 @@ export const STRINGS = {
 // 没选过语言时跟随浏览器:中文浏览器给中文,其它给英文
 let lang = localStorage.getItem('eh.lang') || (/^zh/i.test(navigator.language || '') ? 'zh' : 'en');
 export const getLang = () => lang;
+/** Words of pages that the exported landing page does without (record-strings.js). */
+export const addStrings = ({ zh, en }) => { Object.assign(STRINGS.zh, zh); Object.assign(STRINGS.en, en); };
 export function setLang(l) { lang = l === 'en' ? 'en' : 'zh'; localStorage.setItem('eh.lang', lang); document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'; }
 /** 指定语言的文字:给别人的消息跟会议的语言走,不跟界面走。 */
 export function tIn(l, key, vars = {}) {

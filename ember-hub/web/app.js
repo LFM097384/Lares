@@ -10,6 +10,7 @@ import { openBoth, readingSheet, exportList, legend, viewToText } from './readin
 import { screenReview, deleteButton } from './review.js';
 import { screenShare, pendingChanges } from './share.js';
 import { screenPersonal, openSaved } from './personal.js';
+import { startPanel, screenRecord, unfinished, pill, offered } from './record.js';
 
 mountSprite();
 setLang(getLang());
@@ -46,7 +47,7 @@ function renderTop() {
   // replaceChildren(null) would insert the literal text "null": drop the absent pieces first
   top.replaceChildren(...[
     h('a', { class: 'brand', href: '/', 'data-link': '' }, sealMark(), h('span', {}, t('app.name')), h('small', {}, t('app.tagline'))),
-    nav, h('div', { class: 'spacer' }),
+    nav, h('div', { class: 'spacer' }), pill(),
     h('div', { class: 'tools' },
       !S.user && !/^\/(?:welcome$|v\/|p\/)/.test(path) ? h('a', { class: 'btn ghost sm', id: 'signin', href: '/welcome', 'data-link': '' }, t('nav.signin')) : null,
       h('button', { class: 'btn ghost sm', id: 'lang', type: 'button', lang: getLang() === 'zh' ? 'en' : 'zh-CN', onclick: async () => { setLang(getLang() === 'zh' ? 'en' : 'zh'); await route(); document.getElementById('lang')?.focus(); } }, t('nav.lang')),
@@ -71,11 +72,12 @@ function idMenu() {
   document.body.append(dlg); dlg.showModal();
 }
 document.addEventListener('eh:signed-in', renderTop);
+document.addEventListener('eh:recording', renderTop);
 document.addEventListener('eh:saved', async () => { await countSaved(); renderTop(); });
 const countSaved = async () => { S.saved = (await ks.allLinks().catch(() => [])).length; };
 
 // ---------- 路由 ----------
-function go(path, hash = '') { history.pushState({}, '', path + hash); route(); scrollTo(0, 0); }
+function go(path, hash = '', replace = false) { history[replace || path === location.pathname ? 'replaceState' : 'pushState']({}, '', path + hash); route(); scrollTo(0, 0); }
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-link]');
   if (a && !e.metaKey && !e.ctrlKey && a.origin === location.origin) { e.preventDefault(); go(a.pathname); }
@@ -106,6 +108,7 @@ async function route() {
   if (p === '/welcome') return screenWelcome();
   if (p === '/new') return screenNew();
   if (p === '/sample') return startSample();
+  if (offered() && (m = /^\/record\/([\w-]+)$/.exec(p))) return ok ? screenRecord(m[1], { go }) : screenWelcome();
   if (p === '/ask') return ok ? screenAsk() : screenAskLocked();
   if ((m = /^\/m\/([\w-]+)(?:\/(edit|share))?$/.exec(p))) { if (!ok) { sessionStorage.setItem('eh.return', p); return screenWelcome(); } return screenMeeting(m[1], m[2]); }
   return screenLibrary();
@@ -167,8 +170,8 @@ async function screenLibrary() {
     h('span', { class: 't' }, m.title),
     h('span', { class: 'foot' }, roleBadge(m), m.organiser && m.flow !== 'links' ? h('span', { class: 'muted small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null),
     statusBadge(m.status)));
-  const own = meetings.length || S.user || !saved.length;
-  view.replaceChildren(h('div', {},
+  const own = meetings.length || S.user || !saved.length, left = await unfinished();
+  view.replaceChildren(h('div', {}, left,
     h('div', { class: 'section-h first' }, h('h1', {}, t('lib.title')), h('a', { class: `btn ${own ? 'primary' : ''}`, href: '/new', 'data-link': '' }, t('lib.new'))),
     meetings.length ? h('ul', { class: 'ledger', id: 'meetings' }, meetings.map(card)) : !saved.length ? h('div', { class: 'empty' }, sealMark('big'), h('p', { class: 'empty-t' }, t('lib.empty')), h('div', { class: 'row' }, h('a', { class: 'btn', id: 'try-sample', href: '/sample', 'data-link': '' }, t('lib.sample'))), h('p', { class: 'small muted' }, t('lib.sampleNote'))) : null,
     saved.length ? [meetings.length ? h('div', { class: 'section-h' }, h('h2', {}, t('lib.saved')), h('span', { class: 'small muted' }, t('lib.savedNote'))) : h('p', { class: 'muted' }, t('lib.savedNote')),
@@ -261,7 +264,9 @@ function screenNew() {
     h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'me-seat' }, t('new.me')), me, h('p', { class: 'small muted hint' }, t('new.meHint'))), h('div', {}, h('label', { class: 'field', for: 'mlang' }, t('new.lang')), lang)),
     h('div', { class: 'row' }, go_, err), h('p', { class: 'small muted', id: 'new-privacy' }, t('new.privacy'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore'))));
   view.replaceChildren(h('div', { class: 'narrow stack' },
-    h('div', {}, h('h1', {}, t('new.title')), h('p', { class: 'lead', style: 'margin-bottom:0' }, t('new.lead'))),
+    h('div', {}, h('h1', {}, t(offered() ? 'rec.newTitle' : 'new.title')), h('p', { class: 'lead', style: 'margin-bottom:0' }, t(offered() ? 'rec.newLead' : 'new.lead'))),
+    startPanel({ go }),
+    offered() && h('div', { class: 'panel', id: 'import' }, h('h2', {}, t('rec.or')), h('p', { class: 'small muted', style: 'margin:0' }, t('rec.orNote'))),
     drop, fileIn, h('div', {}, h('label', { class: 'field', for: 'transcript' }, t('new.paste')), ta), rest));
 }
 

@@ -53,16 +53,10 @@ export const errorBanner = (e) => h('div', { class: 'banner warn', role: 'alert'
 export const backLink = (href, label) => h('a', { href, 'data-link': '', class: 'back' }, h('span', { 'aria-hidden': 'true' }, '← '), label);
 
 // ---------- 钥匙与登录 ----------
+/** Registering a key that is already known just signs it in, so one call does for both (trying the login first logged a 404 for every new key). */
 async function login(identity) {
   const { challenge, prefix } = await api('/api/auth/challenge');
-  const signature = await ks.signLogin(identity, prefix + challenge);
-  try { return (await api('/api/auth/login', { method: 'POST', body: { id: identity.id, challenge, signature } })).user; }
-  catch (e) {
-    if (e.status !== 404) throw e;
-    const c2 = await api('/api/auth/challenge');
-    const sig2 = await ks.signLogin(identity, c2.prefix + c2.challenge);
-    return (await api('/api/auth/register', { method: 'POST', body: { identity: sealIdentity.publicIdentity(identity), challenge: c2.challenge, signature: sig2 } })).user;
-  }
+  return (await api('/api/auth/register', { method: 'POST', body: { identity: sealIdentity.publicIdentity(identity), challenge, signature: await ks.signLogin(identity, prefix + challenge) } })).user;
 }
 export async function useIdentity(identity) {
   await ks.saveIdentity(identity);

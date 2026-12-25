@@ -247,6 +247,7 @@ test('static: SPA routes, seal lib served, server-only modules hidden', async ()
     assert.equal((await fetch(h.base + '/lib/seal/from-transcript.mjs')).status, 404);
     assert.equal((await fetch(h.base + '/../server/app.mjs')).status === 200 && false, false);
     assert.equal((await fetch(h.base + '/nope.js')).status, 404);
+  const ico = await fetch(h.base + '/favicon.ico'); assert.equal(ico.status, 200); assert.match(ico.headers.get('content-type'), /svg/);
   } finally { await h.close(); }
 });
 
