@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const WEB = path.dirname(fileURLToPath(import.meta.url));
 const SEAL = path.join(WEB, '..', '..', 'ember', 'seal');
 const MARK = '.ember-static'; // 只清空自己以前生成的目录
-export const FILES = ['style.css', 'favicon.svg', 'dom.js', 'i18n.js', 'marks.js', 'minutes.js', 'landing.js',
+export const FILES = ['style.css', 'favicon.svg', 'theme.js', 'dom.js', 'i18n.js', 'i18n-public.js', 'marks.js', 'minutes.js', 'landing.js',
   'fonts/vollkorn-latin.woff2', 'fonts/vollkorn-latin-italic.woff2', 'fonts/OFL-Vollkorn.txt',
   'sample/minutes.zh.ember.json', 'sample/minutes.en.ember.json', 'sample/PUBLIC-SAMPLE-KEYS.json'];
 const LIBS = ['artefact.mjs', 'identity.mjs', 'util.mjs'];

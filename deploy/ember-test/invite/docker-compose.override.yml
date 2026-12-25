@@ -6,3 +6,5 @@ services:
     web:
         volumes:
             - /var/lib/ember-invite/sock:/ember-invite:ro
+            # Ember Hub(deploy/ember-hub):同样的做法,另一个目录。目录由 deploy/ember-hub/install.sh 建
+            - /var/lib/ember-hub-sock:/ember-hub:ro

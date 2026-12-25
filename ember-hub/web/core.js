@@ -32,9 +32,15 @@ export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' })
     .catch(() => { throw Object.assign(new Error(t('err.offline')), { status: 0, code: 'offline' }); });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, code: data.error, data });
+  if (!res.ok) throw failure(res.status, data);
   return data;
 }
+/** 服务器的答复里有现成说法的(邀请码、限额),直接用那句话;其余照旧写成「出了点问题：…」。 */
+export function failure(status, data = {}) {
+  const k = `e.${data.error}`, said = S.config?.public && data.error ? t(k) : k;
+  return Object.assign(new Error(said !== k ? said : data.error || `HTTP ${status}`), { status, code: data.error, data, plain: said !== k });
+}
+export const errText = (e) => (e.plain || e.code === 'offline' ? e.message : t('err.generic', { e: e.message }));
 export const initials = (n) => (String(n || '?').trim().match(/^[\u4e00-\u9fff]/) ? String(n).trim().slice(-1) : String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
 export const avatar = (name) => h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(name));
 export const fmtDate = (d, { lang = getLang(), weekday = 'long' } = {}) => { try { return new Date(d + 'T12:00:00').toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { year: 'numeric', month: 'long', day: 'numeric', weekday: weekday || undefined }); } catch { return d; } };
@@ -49,19 +55,19 @@ export function statusBadge(s) {
   const cls = s === 'ready' ? 'ok' : s === 'error' ? 'err' : '';
   return h('span', { class: `badge ${cls}` }, h('span', { class: `dot ${s === 'processing' ? 'pulse' : ''}` }), t(`status.${s}`));
 }
-export const errorBanner = (e) => h('div', { class: 'banner warn', role: 'alert' }, e.code === 'offline' ? e.message : t('err.generic', { e: e.message }));
+export const errorBanner = (e) => h('div', { class: 'banner warn', role: 'alert' }, errText(e));
 export const backLink = (href, label) => h('a', { href, 'data-link': '', class: 'back' }, h('span', { 'aria-hidden': 'true' }, '← '), label);
 
 // ---------- 钥匙与登录 ----------
 /** Registering a key that is already known just signs it in, so one call does for both (trying the login first logged a 404 for every new key). */
-async function login(identity) {
+async function login(identity, code) { // code: 公开模式下,新钥匙要带着邀请码才能登记;老钥匙不用
   const { challenge, prefix } = await api('/api/auth/challenge');
-  return (await api('/api/auth/register', { method: 'POST', body: { identity: sealIdentity.publicIdentity(identity), challenge, signature: await ks.signLogin(identity, prefix + challenge) } })).user;
+  return (await api('/api/auth/register', { method: 'POST', body: { identity: sealIdentity.publicIdentity(identity), challenge, signature: await ks.signLogin(identity, prefix + challenge), code } })).user;
 }
-export async function useIdentity(identity) {
+export async function useIdentity(identity, code) {
   await ks.saveIdentity(identity);
   S.identity = identity; S.opened.clear(); S.chat = [];
-  S.user = await login(identity);
+  S.user = await login(identity, code);
   S.fp = await ks.fingerprint(identity);
   document.dispatchEvent(new Event('eh:signed-in'));
 }
@@ -86,6 +92,12 @@ export function ensureKey() {
     await useIdentity(await sealIdentity.generateIdentity({ name: SILENT_NAME }));
     return true;
   })().finally(() => { making = null; });
+}
+/** 公开模式:这个浏览器还没有可用的邀请码? */
+export const needsCode = () => !!S.config?.public && !S.user?.invite;
+export async function useCode(code) {
+  if (S.user || await ensureSession()) S.user = (await api('/api/code', { method: 'POST', body: { code } })).user;
+  else await useIdentity(S.identity || await sealIdentity.generateIdentity({ name: SILENT_NAME }), code);
 }
 export const myName = () => (!S.user || S.user.name === SILENT_NAME ? t('id.mine') : S.user.name);
 export function backupIdentity() {

@@ -2,7 +2,7 @@
 import { t, tIn } from './i18n.js';
 import { h } from './dom.js';
 import { sealMark, stampMark } from './marks.js';
-import { S, view, api, toast, copy, avatar, fmtDate, backLink, backupIdentity, hasBackup } from './core.js';
+import { S, view, api, toast, copy, avatar, fmtDate, backLink, backupIdentity, hasBackup, errText } from './core.js';
 import { loadDraft, newLinkSeed, identityFromSeed } from './draft.js';
 
 /** 这个地址只有本机打得开吗? */
@@ -18,7 +18,7 @@ export async function pendingChanges(id, m) { return (await (await loadDraft(id,
 export async function screenShare(id, m, { go }) {
   view.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
   let D;
-  try { D = await loadDraft(id, m); } catch (e) { view.replaceChildren(h('div', { class: 'narrow' }, backLink('/library', t('nav.library')), h('div', { class: 'banner warn', role: 'alert' }, t(e.code ? 'err.generic' : 'rv.cannotOpen', { e: e.message })))); return; }
+  try { D = await loadDraft(id, m); } catch (e) { view.replaceChildren(h('div', { class: 'narrow' }, backLink('/library', t('nav.library')), h('div', { class: 'banner warn', role: 'alert' }, e.code ? errText(e) : t('rv.cannotOpen')))); return; }
   const lang = D.source.meta?.lang === 'zh' ? 'zh' : 'en', box = h('div', { class: 'share' });
   const keyOf = new Map(); // 种子 → 公钥,只为判断「这条链接现在能不能用」
   const pubX = async (p) => { if (!p.seed) return p.pub?.encPub?.x; if (!keyOf.has(p.seed)) keyOf.set(p.seed, (await identityFromSeed(p.seed)).enc.publicJwk.x); return keyOf.get(p.seed); };
@@ -34,7 +34,7 @@ export async function screenShare(id, m, { go }) {
     publish.onclick = async () => {
       publish.disabled = true; publish.textContent = t('sh.publishing'); err.textContent = '';
       try { await D.publish(); S.opened.clear(); justNow = true; await draw('#sh-title'); scrollTo(0, 0); }
-      catch (e) { err.textContent = t(`sh.err.${e.code}`) === `sh.err.${e.code}` ? t('err.generic', { e: e.message }) : t(`sh.err.${e.code}`); publish.disabled = false; publish.textContent = t(sent ? 'sh.publishAgain' : 'sh.publish'); }
+      catch (e) { err.textContent = t(`sh.err.${e.code}`) === `sh.err.${e.code}` ? errText(e) : t(`sh.err.${e.code}`); publish.disabled = false; publish.textContent = t(sent ? 'sh.publishAgain' : 'sh.publish'); }
     };
     const todo = [ch.text && t('sh.ch.text'), ch.title && t('sh.ch.title'), ch.people && t('sh.ch.people')].filter(Boolean).join(t('list.sep'));
     const go2 = h('section', { class: 'sh-publish', id: 'sh-publish' }, sent ? (ch.any ? h('p', {}, h('b', {}, t('sh.pending')), ' ', t('sh.pendingWhat', { x: todo })) : null) : h('p', {}, t('sh.beforePublish')), h('div', { class: 'row' }, publish, err));
@@ -53,6 +53,7 @@ export async function screenShare(id, m, { go }) {
         sent ? h('details', { class: 'small' }, h('summary', {}, t('sh.preview')), h('pre', { class: 'sh-msg', lang }, messageFor({ name: D.people.find((p) => !p.me)?.name || '', title: m.title, date: m.date, lang, url: `${location.origin}/v/…` }))) : null),
       sent ? null : go2,
       sent ? h('p', { class: 'small', id: 'sh-revoke' }, t('sh.revoke')) : null,
+      m.expiresAt ? h('p', { class: 'small', id: 'sh-expires' }, t('sh.expires', { date: fmtDate(m.expiresAt.slice(0, 10), { weekday: null }) })) : null,
       sent ? publicBox() : null,
       sent && !hasBackup() ? h('section', { class: 'sunk', id: 'sh-backup' }, h('b', {}, t('sh.backupT')), h('p', {}, t('sh.backup')), h('button', { class: 'btn', type: 'button', id: 'backup', onclick: () => { backupIdentity(); draw(); } }, t('id.backup'))) : null,
       h('p', { class: 'sh-more' }, h('a', { class: 'btn', href: `/m/${id}/edit`, 'data-link': '', id: 'to-edit' }, t(sent ? 'sh.edit' : 'sh.back')), sent ? h('a', { class: 'btn', href: `/m/${id}`, 'data-link': '', id: 'to-minutes' }, t('step.open')) : null)].filter(Boolean));

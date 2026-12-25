@@ -1,0 +1,78 @@
+# Ember Hub(公开模式)。由 deploy/ember-hub/install.sh 装到 /etc/systemd/system/。限额写在 /etc/ember-hub/hub.env,不改这里。
+[Unit]
+Description=Ember Hub (sealed minutes, public mode; unix socket behind the Jitsi web nginx)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ember-hub
+Group=ember-hub
+WorkingDirectory=/opt/ember-hub/current
+# DeepSeek 的 key(root 600,systemd 以 root 读入后再降权);限额(没有密钥)
+EnvironmentFile=/etc/ember/ember.env
+EnvironmentFile=-/etc/ember-hub/hub.env
+Environment=NODE_ENV=production
+Environment=EMBER_HUB_PUBLIC=1
+Environment=EMBER_HUB_NO_OPEN=1
+Environment=EMBER_HUB_CODES=/etc/ember-hub/codes.json
+Environment=EMBER_HUB_DATA=/var/lib/ember-hub
+Environment=EMBER_HUB_PLAIN=/run/ember-hub
+Environment=EMBER_HUB_SOCKET=/var/lib/ember-hub-sock/hub.sock
+ExecStart=/usr/bin/node --max-old-space-size=448 --disable-proto=delete ember-hub/index.mjs
+Restart=always
+RestartSec=3
+# 78 = 设置不对,重启也没用
+RestartPreventExitStatus=78
+TimeoutStopSec=20
+
+# 数据:硬盘上只有密文和会议记录;转写明文只在 /run(内存盘),重启服务时保留,停止服务或重启机器就没了
+StateDirectory=ember-hub
+StateDirectoryMode=0700
+RuntimeDirectory=ember-hub
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+UMask=0007
+LimitCORE=0
+
+# 内存:先压 hub 自己,不挤 Jitsi;不进 swap(转写明文不能落到交换分区)
+MemoryHigh=560M
+MemoryMax=700M
+MemorySwapMax=0
+OOMScoreAdjust=300
+CPUWeight=50
+TasksMax=64
+LimitNOFILE=4096
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ember-hub-sock
+ProtectHome=yes
+InaccessiblePaths=-/etc/ember -/opt/jitsi -/opt/lares -/opt/whisper -/var/lib/ember-invite -/var/lib/docker -/run/docker.sock -/etc/ssh
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -8,6 +8,7 @@
 - 在 Xvfb 虚拟显示 + PulseAudio 虚拟声卡里跑有头 Chromium,做 Teams 网页会议实测(`ember-meet`);
 - 自托管一个 Jitsi Meet(域名 `107-173-80-39.sslip.io`、Let's Encrypt 证书,`/opt/jitsi`)做 `ember-jitsi` 的实况测试,见下文「自建 Jitsi」;
 - 本地 whisper.cpp 语音识别(`ember-whisper`)和英文演示落地页 https://107-173-80-39.sslip.io/ember/(`ember-invite`),见「怎么邀请炉灵进 Jitsi 会议」;给外部试用者的英文说明在 [DEMO.md](DEMO.md)。
+- [Ember Hub](../ember-hub/README.md)（封存纪要，公开模式）https://hub.107-173-80-39.sslip.io，`ember-hub.service`，和 Jitsi 共用 web 容器里的 nginx，单独的域名和证书。
 
 | 项 | 值 |
 |---|---|

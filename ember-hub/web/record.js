@@ -10,7 +10,7 @@ import * as V from './voices.js';
 const clock = (s) => { const n = Math.max(0, Math.floor(s)), p = (x) => String(x).padStart(2, '0'); return n >= 3600 ? `${Math.floor(n / 3600)}:${p(Math.floor(n / 60) % 60)}:${p(n % 60)}` : `${p(Math.floor(n / 60))}:${p(n % 60)}`; };
 const span = (s) => { const zh = getLang() === 'zh', m = Math.round(s / 60); return s < 60 ? (zh ? `${Math.round(s)} 秒` : `${Math.round(s)} s`) : m < 60 ? (zh ? `${m} 分钟` : `${m} min`) : (zh ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${Math.floor(m / 60)} h ${m % 60} min`); };
 /** A hub on the public internet does not record: the audio must stay on the user's own computer. */
-export const offered = () => !S.config?.public && S.config?.recording !== false;
+export const offered = () => !!S.config && !S.config.public && S.config?.recording !== false;
 const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${n >= 1e7 ? Math.round(n / 1e6) : (n / 1e6).toFixed(1)} MB`);
 const localDay = (iso) => { const d = new Date(iso); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const every = (el, ms, fn) => { const k = setInterval(() => { if (!el.isConnected) clearInterval(k); else fn(); }, ms); return k; };

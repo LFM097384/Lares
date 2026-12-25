@@ -114,6 +114,18 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 
 `buildReview` 的 `flags` 是提醒，不是保证。在没有参与调试的三场会上（[ember/seal/eval](../ember/seal/eval/README.md)），66 条里有 4 条不准确，约十六分之一，中、高等级的提示一条也没抓到。审阅页把这个数字直接写给组织者看。**没有提示的条目也要看。**
 
+### 公开模式（放在服务器上给别人用）
+
+`EMBER_HUB_PUBLIC=1` 时打开，缺省关着，本地运行不受影响。实现在 [server/public.mjs](server/public.mjs)，部署在 [deploy/ember-hub](../deploy/ember-hub/README.md)。上面的信任说明仍然成立，差别是**服务器不再是你自己的电脑**：
+
+- **运行服务器的人**在处理会议和发布的那一刻，有办法读到、存下转写明文；「问答」经过时也一样。页面在落地页、导入页和问答页都直接写明。标题和公开层他随时读得到。封存管的是事后拿到硬盘的人和收到纪要的人。
+- 转写明文只写在内存盘（`EMBER_HUB_PLAIN`，部署时是 `/run/ember-hub`），写完草稿就删；处理失败最多留 24 小时；会议 90 天到期自动删除；没有备份，删了就是删了。
+- 建会、样例、问答要邀请码（登记一把新钥匙也要）；打开个人链接和公开链接什么都不要。邀请码可以随时停用，立刻生效；码本身不写进用户数据，只存编号。
+- 没有演示登录、没有旧的认领流程、**没有录音**（录音的承诺是「声音不离开你的电脑」，在别人的服务器上不成立）。`/api/config` 里 `public` 非空、`recording:false`，新功能请照着判断。
+- 有每码、每天、同时处理数、长度和 DeepSeek 花费的上限；花费在每一次请求上计量，重试和超时也算。会议先预留再开工；做到一半超了就算失败，不会拿降级的结果充数。
+- 日志没有标题、姓名、会议 id（只有前 6 位）、钥匙和 IP。页面用严格的 CSP：不能有内联脚本、`style=""` 字符串和第三方请求。
+- 一个来源 10 分钟内输错 8 次邀请码，这个来源要等 10 分钟；同一个出口后面的人会一起等。
+
 ## 局限
 
 - 关口漏判的名字会以明文留在公开层，加密帮不上忙（见 EmberBench 的结果）。mock 模式的去名质量很差，只用于测试。
@@ -122,7 +134,7 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 - 不做密钥轮换、多设备同步、前向保密。重新封存后，已经下载的旧文件仍能被旧收件人打开；「重置认领」不能收回别人已经下载过的文件。
 - 丢了钥匙（清浏览器数据又没备份）就打不开封给你的内容；用同一个显示名再生成一把钥匙，是另一个身份。
 - 演示身份（`.data/ember-hub/demo/identities.json`）连私钥一起存在磁盘上，只用于本机演示；`EMBER_HUB_DEMO=1` 时服务器会把它们发给浏览器。
-- 只监听 127.0.0.1，没有 HTTPS、没有限流。跨站写请求按 Origin 拒绝，这是最低限度的 CSRF 防护。
+- 本地运行时只监听 127.0.0.1，没有 HTTPS、没有限流；跨站写请求按 Origin 拒绝。要给别人用，用下面的公开模式，别把本地的端口直接开出去。
 - 处理任务在服务器进程内存里跑。处理中途重启：服务器启动时会用保存的转写（`meetings/<id>.transcript.json`，封存成功后即删除）重新处理；转写不在了就标成失败，组织者在会议页点「重试」。
 - 解析器只有一份：`ember/seal/transcript.mjs`（WebVTT / SRT / 纯文本 / 时间戳），hub 和 seal CLI 共用。
 
@@ -134,6 +146,7 @@ ember-hub/
   server/app.mjs         HTTP：JSON API + 静态文件 + SSE 进度
   (ember/seal/transcript.mjs  转写解析，hub 直接引用)
   server/llm.mjs         DeepSeek（凭据文件、流式问答）与 mock
+  server/public.mjs      公开模式：邀请码、限额、花费上限、响应头
   server/store.mjs       .data/ember-hub/ 下的 JSON 文件
   (ember/seal/review.mjs  审阅：buildReview / applyReview；link.mjs 个人链接；box.mjs 加密给组织者的草稿)
   server/seal-adapter.mjs  ember/seal 的唯一入口

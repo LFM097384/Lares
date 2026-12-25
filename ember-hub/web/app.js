@@ -1,11 +1,11 @@
 // Ember Hub · 单页应用。所有解密都在浏览器里完成:私钥在 IndexedDB,封存库从 /lib/seal/ 载入(和服务器同一份代码)。
-import { t, getLang, setLang } from './i18n.js';
+import { t, getLang, setLang, setHosted } from './i18n.js';
 import * as ks from './keystore.js';
 import { h, esc } from './dom.js';
 import { mountSprite, sealMark, stampMark, openMark, lineIcon } from './marks.js';
 import { renderMinutes } from './minutes.js';
 import { landing } from './landing.js';
-import { S, view, sealIdentity, sealArtefact, api, copy, avatar, fmtDate, roleBadge, statusBadge, errorBanner, backLink, useIdentity, ensureSession, ensureKey, myName, backupIdentity, hasBackup, SILENT_NAME } from './core.js';
+import { S, view, sealIdentity, sealArtefact, api, copy, avatar, fmtDate, roleBadge, statusBadge, errorBanner, backLink, useIdentity, ensureSession, ensureKey, myName, backupIdentity, hasBackup, SILENT_NAME, needsCode, useCode, failure, errText } from './core.js';
 import { openBoth, readingSheet, exportList, legend, viewToText } from './reading.js';
 import { screenReview, deleteButton } from './review.js';
 import { screenShare, pendingChanges } from './share.js';
@@ -25,12 +25,12 @@ function identityForm({ name = '', onDone, compact = false } = {}) {
     const n = input.value.trim(); if (!n) { input.focus(); return; }
     btn.disabled = true; btn.textContent = t('welcome.creating');
     try { const id = await sealIdentity.generateIdentity({ name: n }); await useIdentity(id); onDone?.(id, true); }
-    catch (e) { err.textContent = t('err.generic', { e: e.message }); btn.disabled = false; btn.textContent = t('welcome.create'); }
+    catch (e) { if (e.code === 'code_required') return go('/code'); err.textContent = errText(e); btn.disabled = false; btn.textContent = t('welcome.create'); }
   };
   input.onkeydown = (e) => { if (e.key === 'Enter') btn.click(); };
   fileIn.onchange = async () => {
     try { const id = JSON.parse(await fileIn.files[0].text()); if (!ks.isIdentity(id)) throw new Error('bad'); await useIdentity(id); onDone?.(id, false); }
-    catch { err.textContent = t('welcome.restoreBad'); }
+    catch (e) { if (e.code === 'code_required') return go('/code'); err.textContent = t('welcome.restoreBad'); }
   };
   const make = h('div', { class: 'stack' }, h('div', {}, h('label', { class: 'field', for: 'name' }, t('welcome.name')), input), btn);
   const back = h('button', { class: compact ? 'btn ghost' : 'btn primary lg', id: 'restore', type: 'button', onclick: () => fileIn.click() }, t('welcome.restore'));
@@ -92,7 +92,8 @@ async function route() {
   const p = shownPath = location.pathname;
   document.title = t('l.title');
   let m;
-  S.config ||= await api('/api/config').catch(() => ({}));
+  S.config ||= await api('/api/config').catch(() => null); // 连不上时不记住,下次再问:公开模式的说明不能因为一次断网就换成本地的
+  setHosted(S.config?.public);
   document.querySelectorAll('.composer, .selbar, dialog').forEach((x) => { if (!view.contains(x)) x.remove(); });
   if ((m = /^\/demo\/([\w-]+)$/.exec(p))) return screenDemo(m[1]);
   const ok = await ensureSession();
@@ -106,6 +107,7 @@ async function route() {
   if ((m = /^\/seat\/([\w-]+)$/.exec(p))) return screenSeat(m[1]);
   if (p === '/about' || (p === '/' && !ok && !S.saved)) return screenLanding();
   if (p === '/welcome') return screenWelcome();
+  if (p === '/code' || (needsCode() && ['/new', '/sample', '/ask'].includes(p))) return screenCode(p);
   if (p === '/new') return screenNew();
   if (p === '/sample') return startSample();
   if (offered() && (m = /^\/record\/([\w-]+)$/.exec(p))) return ok ? screenRecord(m[1], { go }) : screenWelcome();
@@ -117,8 +119,25 @@ async function route() {
 // ---------- 0. 落地页 ----------
 function screenLanding() {
   const via = (path) => ({ href: path, link: true });
-  view.replaceChildren(landing({ seal: sealArtefact, actions: { bring: via('/new'), sample: via('/sample') } }));
+  view.replaceChildren(landing({ seal: sealArtefact, actions: { bring: via('/new'), sample: via('/sample') }, note: S.config?.public && needsCode() ? t('l.note') : null }));
   if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+}
+/** 公开模式:第一次导入会议或提问之前要一个邀请码。链接里可以带着(/new#code=…),读完就从地址栏拿掉。 */
+function screenCode(p) {
+  if (!needsCode()) return go('/new');
+  const given = /^#code=([\w-]+)$/.exec(location.hash)?.[1] || '';
+  if (given) history.replaceState({}, '', p);
+  const input = h('input', { class: 'input', id: 'code', value: given, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 60 }), err = h('p', { class: 'small err-text', role: 'alert', id: 'code-err' });
+  const btn = h('button', { class: 'btn primary', type: 'submit', id: 'code-go' }, t('code.go'));
+  const form = h('form', { class: 'panel stack', onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = '';
+    if (!input.value.trim()) return input.focus();
+    btn.disabled = true; btn.textContent = t('code.going');
+    try { await useCode(input.value); renderTop(); p === '/code' ? go('/new') : route(); }
+    catch (x) { err.textContent = errText(x); btn.disabled = false; btn.textContent = t('code.go'); input.focus(); }
+  } }, h('div', {}, h('label', { class: 'field', for: 'code' }, t('code.label')), input), err, h('div', {}, btn));
+  view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, t('code.title')), h('p', { class: 'lead' }, t(p === '/ask' ? 'code.ask' : 'code.new')), form, h('p', { class: 'small muted' }, t('code.reader'))));
+  if (!given) input.focus();
 }
 async function startSample() {
   view.replaceChildren(h('p', { class: 'muted' }, t('lib.sampling')));
@@ -127,7 +146,7 @@ async function startSample() {
     const m = await api('/api/meetings/sample', { method: 'POST', body: { lang: getLang() } });
     history.replaceState({}, '', `/m/${m.id}`); shownPath = location.pathname;
     screenMeeting(m.id);
-  } catch (e) { view.replaceChildren(h('div', { class: 'banner warn', role: 'alert' }, t('err.generic', { e: e.message }))); }
+  } catch (e) { view.replaceChildren(errorBanner(e)); }
 }
 
 // ---------- 1. 欢迎 / 身份 ----------
@@ -194,8 +213,8 @@ function progressList(steps, id = '') {
   }));
 }
 function failBanner(id, err, canRetry) {
-  const b = h('div', { class: 'banner warn', id: 'failed', role: 'alert' }, t('m.error', { e: err === 'interrupted' ? t('m.interrupted') : err }));
-  if (canRetry) b.append(' ', h('button', { class: 'btn sm', id: 'retry', onclick: async (e) => { e.target.disabled = true; e.target.textContent = t('m.retrying'); try { await api(`/api/meetings/${id}/retry`, { method: 'POST' }); } catch (x) { b.append(' ', t('err.generic', { e: x.message })); return; } screenMeeting(id); } }, t('m.retry')));
+  const b = h('div', { class: 'banner warn', id: 'failed', role: 'alert' }, err === 'budget' && S.config?.public ? t('e.budget') : t('m.error', { e: err === 'interrupted' ? t('m.interrupted') : err }));
+  if (canRetry) b.append(' ', h('button', { class: 'btn sm', id: 'retry', onclick: async (e) => { e.target.disabled = true; e.target.textContent = t('m.retrying'); try { await api(`/api/meetings/${id}/retry`, { method: 'POST' }); } catch (x) { b.append(' ', errText(x)); return; } screenMeeting(id); } }, t('m.retry')));
   return b;
 }
 function watchProgress(id, box, onReady, canRetry = false) {
@@ -257,7 +276,7 @@ function screenNew() {
       await ensureKey();
       const m = await api('/api/meetings', { method: 'POST', body: { title: title.value, date: date.value, lang: lang.value, transcript: ta.value, myLabel: speakers.some((s) => s.label === me.value) ? me.value : null } });
       go(`/m/${m.id}`);
-    } catch (e) { err.textContent = e.code === 'empty_transcript' ? t('new.noSpeakers') : t('err.generic', { e: e.message }); go_.disabled = false; }
+    } catch (e) { err.textContent = e.code === 'empty_transcript' ? t('new.noSpeakers') : errText(e); go_.disabled = false; }
   };
   rest.append(detect,
     h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'title' }, t('new.mtitle')), title, h('p', { class: 'small muted hint' }, t('new.titleHint'))), h('div', {}, h('label', { class: 'field', for: 'date' }, t('new.date')), date)),
@@ -308,7 +327,7 @@ async function screenMeeting(id, sub) {
   if (m.organiser && !links) side.append(h('section', {}, h('h2', { class: 'label' }, t('m.shareOn')), shareBox(m)));
   if (m.organiser && m.claims?.length) side.append(seatsPanel(m));
   if (m.organiser && !links) side.append(convertBox(m));
-  if (m.organiser) side.append(h('p', { class: 'small' }, deleteButton(m, go)));
+  if (m.organiser) side.append(h('p', { class: 'small' }, deleteButton(m, go)), m.expiresAt ? h('p', { class: 'small muted', id: 'm-expires' }, t('sh.expires', { date: fmtDate(m.expiresAt.slice(0, 10), { weekday: null }) })) : '');
   const pending = h('div');
   view.replaceChildren(h('div', { class: 'layout' }, h('div', {}, back, pending, tabs, article), side));
   if (m.organiser && links) pendingChanges(id, m).then((any) => { if (any && pending.isConnected) pending.replaceChildren(h('div', { class: 'banner', id: 'pending' }, t('m.pending'), ' ', h('a', { href: `/m/${id}/share`, 'data-link': '' }, t('m.pendingGo')))); }).catch((e) => console.warn(e));
@@ -457,7 +476,7 @@ async function screenAsk() {
     let text = '';
     try {
       const res = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, context: ctx.map(({ meetingId, title, date, text: tx }) => ({ meetingId, title, date, text: tx })) }) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw failure(res.status, await res.json().catch(() => ({})));
       const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
       for (;;) {
         const { value, done } = await reader.read(); if (done) break;
@@ -467,7 +486,7 @@ async function screenAsk() {
           const line = buf.slice(0, i).replace(/^data:\s*/, ''); buf = buf.slice(i + 2);
           const ev = JSON.parse(line);
           if (ev.delta) { text += ev.delta; bodyEl.innerHTML = renderAnswer(text, refs); }
-          if (ev.error) throw new Error(ev.error);
+          if (ev.error) throw failure(500, { error: ev.error });
           if (ev.done) {
             bodyEl.classList.remove('caret');
             const cited = ev.cited.map((c) => refs.find((r) => r.ref === c.ref)).filter(Boolean);
@@ -476,7 +495,7 @@ async function screenAsk() {
           }
         }
       }
-    } catch (e) { bodyEl.classList.remove('caret'); bodyEl.append(h('div', { class: 'banner warn' }, t('err.generic', { e: e.message }))); }
+    } catch (e) { bodyEl.classList.remove('caret'); bodyEl.append(errorBanner(e)); }
     send.disabled = false; input.focus();
   }
   send.onclick = ask;
@@ -491,7 +510,7 @@ async function screenAsk() {
 async function screenPublic(token) {
   view.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
   let r;
-  try { r = await api(`/api/public/${token}`); } catch { view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, t('pub.title')), h('p', { class: 'muted' }, t('pub.notFound')))); return; }
+  try { S.config ||= await api('/api/config'); r = await api(`/api/public/${token}`); } catch { view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, t('pub.title')), h('p', { class: 'muted' }, t('pub.notFound')))); return; }
   const v = await sealArtefact.openArtefact(r.artefact, null, { signer: S.config.ember });
   view.replaceChildren(h('div', { class: 'reading' },
     h('article', { class: 'sheet' },

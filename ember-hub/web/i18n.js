@@ -1,4 +1,5 @@
 // Ember Hub · 全部界面文字(中文 / English)。两种语言各写各的;键按页面分组。
+import { PUBLIC } from './i18n-public.js';
 export const STRINGS = {
   zh: {
     'app.name': 'Ember Hub',
@@ -1054,9 +1055,12 @@ export const getLang = () => lang;
 /** Words of pages that the exported landing page does without (record-strings.js). */
 export const addStrings = ({ zh, en }) => { Object.assign(STRINGS.zh, zh); Object.assign(STRINGS.en, en); };
 export function setLang(l) { lang = l === 'en' ? 'en' : 'zh'; localStorage.setItem('eh.lang', lang); document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'; }
+/** 公开模式:服务器的设置(/api/config 的 public);本地是 null。这时 i18n-public.js 里的文字优先。 */
+let hosted = null;
+export const setHosted = (p) => { hosted = p ? { days: p.days, hours: p.failedHours, chars: Number(p.chars).toLocaleString('en-US') } : null; };
 /** 指定语言的文字:给别人的消息跟会议的语言走,不跟界面走。 */
 export function tIn(l, key, vars = {}) {
-  const s = STRINGS[l === 'zh' ? 'zh' : 'en'][key] ?? STRINGS.en[key] ?? key;
-  return s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ''));
+  const own = l === 'zh' ? 'zh' : 'en', s = (hosted && PUBLIC[own][key]) ?? STRINGS[own][key] ?? STRINGS.en[key] ?? key;
+  return s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? hosted?.[k] ?? ''));
 }
 export const t = (key, vars) => tIn(lang, key, vars);

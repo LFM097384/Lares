@@ -30,7 +30,7 @@ export async function screenPersonal(id, { go }) {
   const page = (key, ...kids) => view.replaceChildren(h('div', { class: 'narrow v-note', id: `v-${key}` }, sealMark('big'), h('h1', {}, t(`v.${key}T`)), h('p', { class: 'lead' }, t(`v.${key}`)), kids));
 
   let artefact;
-  try { artefact = await api(`/api/v/${id}`); } catch (e) {
+  try { S.config ||= await api('/api/config'); artefact = await api(`/api/v/${id}`); } catch (e) {
     if (e.status !== 404) return page('offline', h('button', { class: 'btn primary', type: 'button', onclick: () => screenPersonal(id, { go }) }, t('common.retry')));
     if (given) history.replaceState(history.state, '', location.pathname);
     return page('gone', h('ul', {}, h('li', {}, t('v.gone1')), h('li', {}, t('v.gone2'))), saved ? h('button', { class: 'btn', type: 'button', id: 'forget', onclick: async () => { await ks.removeLink(id); go('/library'); } }, t('v.forget')) : null);

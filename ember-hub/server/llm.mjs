@@ -15,10 +15,10 @@ export function loadDeepSeekEnv(file, env = process.env) {
   return { key: out.LARES_AI_LLM_KEY || '', baseUrl: (out.LARES_AI_LLM_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''), model: out.LARES_AI_LLM_MODEL || 'deepseek-flash' };
 }
 
-export function makeLLM({ mode, cfg }) {
-  if (mode === 'mock' || !cfg?.key) return { mode: 'mock', gate: null, ask: mockAsk };
-  const gate = createDeepSeekLLM({ baseUrl: cfg.baseUrl, key: cfg.key, model: cfg.model, retries: 2, timeoutMs: 180_000 });
-  return { mode: 'deepseek', gate, ask: (q, ctx, onDelta, signal) => deepseekAsk(cfg, q, ctx, onDelta, signal) };
+export function makeLLM({ mode, cfg, fetchImpl }) { // fetchImpl:公开模式在这里计量花费
+  if (mode === 'mock' || !cfg?.key) return { mode: 'mock', model: 'deepseek-flash', gate: null, ask: mockAsk };
+  const gate = createDeepSeekLLM({ baseUrl: cfg.baseUrl, key: cfg.key, model: cfg.model, retries: 2, timeoutMs: 180_000, fetchImpl });
+  return { mode: 'deepseek', model: cfg.model, gate, ask: (q, ctx, onDelta, signal) => deepseekAsk(cfg, q, ctx, onDelta, signal, fetchImpl) };
 }
 
 export const ASK_SYSTEM = [
@@ -50,8 +50,8 @@ export function citedRefs(answer, context) {
   return [...new Set([...String(answer).matchAll(/\[(M\d+)\]/g)].map((m) => m[1]))].filter((r) => refs.has(r));
 }
 
-async function deepseekAsk(cfg, question, context, onDelta, signal) {
-  const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+async function deepseekAsk(cfg, question, context, onDelta, signal, fetchImpl = globalThis.fetch) {
+  const res = await fetchImpl(`${cfg.baseUrl}/chat/completions`, {
     method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.key}` },
     body: JSON.stringify({ model: cfg.model, stream: true, temperature: 0.2, max_tokens: 1500, thinking: { type: 'disabled' },

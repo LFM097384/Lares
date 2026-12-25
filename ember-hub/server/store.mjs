@@ -3,12 +3,15 @@ import path from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, readdirSync, unlinkSync, statSync } from 'node:fs';
 
 export class Store {
-  constructor(dir) {
-    this.dir = dir;
+  // plainDir:转写明文另放一处(公开部署时是内存盘 /run,不进硬盘);缺省和别的文件放在一起
+  constructor(dir, { plainDir = null } = {}) {
+    this.dir = dir; this.plainDir = plainDir;
+    if (plainDir) mkdirSync(path.join(plainDir, 'meetings'), { recursive: true });
     mkdirSync(path.join(dir, 'meetings'), { recursive: true });
     this.cache = new Map();
   }
-  file(name) { return path.join(this.dir, name); }
+  file(name) { return path.join(this.plainDir && /\.transcript\.json/.test(name) ? this.plainDir : this.dir, name); }
+  folders() { return [this.dir, ...(this.plainDir ? [this.plainDir] : [])].map((d) => path.join(d, 'meetings')); }
   // 缓存按 mtime 失效:demo 脚本等别的进程改了文件,这里也能读到新内容
   read(name, fallback) {
     const f = this.file(name);
@@ -17,8 +20,14 @@ export class Store {
     if (c && c.mt === mt) return c.v;
     let v = fallback;
     if (mt) { try { v = JSON.parse(readFileSync(f, 'utf8')); } catch { v = fallback; } }
-    this.cache.set(name, { v, mt });
+    if (!mt && fallback === null) { this.cache.delete(name); return v; } // guessed ids must not fill the memory
+    this.keep(name, { v, mt });
     return v;
+  }
+  // big files can be read again; a meeting record cannot be dropped (work in progress holds the same object)
+  keep(name, entry) {
+    this.cache.delete(name); this.cache.set(name, entry);
+    if (this.cache.size > 400) for (const k of this.cache.keys()) if (/\.(?:artefact|draft|notes)\.json$/.test(k)) { this.cache.delete(k); if (this.cache.size <= 400) break; }
   }
   write(name, value) {
     const f = this.file(name);
@@ -26,7 +35,7 @@ export class Store {
     const tmp = `${f}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(value, null, 1));
     renameSync(tmp, f);
-    this.cache.set(name, { v: value, mt: statSync(f).mtimeMs });
+    this.keep(name, { v: value, mt: statSync(f).mtimeMs });
     return value;
   }
   remove(name) { this.cache.delete(name); try { unlinkSync(this.file(name)); } catch { /* */ } }
@@ -50,7 +59,7 @@ export class Store {
   removePlain(id, what) {
     const name = `meetings/${id}.${what}.json`;
     this.remove(name);
-    for (const f of readdirSync(path.join(this.dir, 'meetings'))) if (f.startsWith(`${id}.${what}.json.`)) this.remove(`meetings/${f}`);
+    for (const d of this.folders()) for (const f of readdirSync(d)) if (f.startsWith(`${id}.${what}.json.`)) this.remove(`meetings/${f}`);
     if (existsSync(this.file(name))) throw new Error('could not delete a plaintext file');
   }
   hasPlain(id, what) { return existsSync(this.file(`meetings/${id}.${what}.json`)); }
@@ -62,10 +71,12 @@ export class Store {
   removeMeeting(id) {
     this.removeTranscript(id); this.removeSource(id);
     for (const s of ['.draft', '.notes', '.artefact', '']) this.remove(`meetings/${id}${s}.json`);
+    // whatever else carries this id, and proof that nothing is left
+    for (const d of this.folders()) for (const f of readdirSync(d)) if (f.startsWith(`${id}.`)) unlinkSync(path.join(d, f));
   }
   /** Left-over *.tmp files of an interrupted write (they can hold a transcript). Recent ones may belong to a live process. */
   sweepTmp(olderThanMs = 60_000) {
-    for (const f of readdirSync(path.join(this.dir, 'meetings'))) if (f.endsWith('.tmp')) { const p = path.join(this.dir, 'meetings', f); try { if (Date.now() - statSync(p).mtimeMs > olderThanMs) unlinkSync(p); } catch { /* */ } }
+    for (const d of this.folders()) for (const f of readdirSync(d)) if (f.endsWith('.tmp')) { const p = path.join(d, f); try { if (Date.now() - statSync(p).mtimeMs > olderThanMs) unlinkSync(p); } catch { /* */ } }
   }
   artefact(id) { return this.read(`meetings/${id}.artefact.json`, null); }
   saveArtefact(id, a) { this.write(`meetings/${id}.artefact.json`, a); }

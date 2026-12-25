@@ -14,14 +14,14 @@ let viewer = 'outsider'; // 换语言时保持选中的人
 
 /**
  * landing({seal, actions}) → HTMLElement
- *   seal: {openArtefact}; actions: {bring, sample} 各为 {href, onclick?, link?} 或 null(静态页没有 hub 时)
+ *   note:按钮下面的一句话;seal: {openArtefact}; actions: {bring, sample} 各为 {href, onclick?, link?} 或 null(静态页没有 hub 时)
  */
-export function landing({ seal, actions = {} }) {
+export function landing({ seal, actions = {}, note = null }) {
   const zh = getLang() === 'zh';
   const btn = (a, cls, id, label) => (a ? h('a', { class: `btn lg ${cls}`, id, href: a.href, 'data-link': a.link ? '' : null, onclick: a.onclick }, label) : null);
-  const buttons = (suffix = '') => h('div', { class: 'l-actions' },
+  const buttons = (suffix = '', under = null) => h('div', { class: 'l-actions' },
     actions.bring ? btn(actions.bring, 'primary', `bring${suffix}`, t('l.cta')) : btn({ href: '#run' }, 'primary', `bring${suffix}`, t('l.ctaRun')),
-    btn(actions.sample, '', `sample${suffix}`, t('l.cta2')));
+    btn(actions.sample, '', `sample${suffix}`, t('l.cta2')), under);
 
   // ---- 示例 ----
   const status = h('p', { class: 'l-status', id: 'l-status', 'aria-live': 'polite' }, t('l.opening'));
@@ -94,7 +94,7 @@ export function landing({ seal, actions = {} }) {
   return h('div', { class: 'landing' },
     h('section', { class: 'l-hero' },
       h('h1', {}, h('span', {}, t('l.h1a')), zh ? '' : ' ', h('span', {}, t('l.h1b'))),
-      h('div', { class: 'l-sub' }, h('p', { class: 'l-lead' }, t('l.lead')), buttons())),
+      h('div', { class: 'l-sub' }, h('p', { class: 'l-lead' }, t('l.lead')), buttons('', note ? h('p', { class: 'small muted', id: 'l-note', style: 'flex-basis:100%;width:0;margin:0' }, note) : null))),
     sample,
     h('section', { class: 'l-sec' }, h('h2', {}, t('l.how')), h('ol', { class: 'l-steps' }, item('how1', '1'), item('how2', '2'), item('how3', '3'))),
     h('section', { class: 'l-sec' }, h('h2', {}, t('l.for')), h('ul', { class: 'l-for' }, item('for1'), item('for2'), item('for3'))),
