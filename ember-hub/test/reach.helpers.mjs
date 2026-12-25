@@ -1,5 +1,6 @@
 // Ember Hub · for the reach tests: a published meeting with personal links, and a browser without the native curves.
 import { register, waitReady, seal, client, startHub } from './helpers.mjs';
+import { readFileSync } from 'node:fs';
 import { zip } from '../web/zip.js';
 
 export const TALK = `Dana Wolfe: The library stays open on Sundays from March.
@@ -20,6 +21,9 @@ export async function publishedMeeting({ talk = TALK, lang = 'en', title = 'Libr
   if (r.status !== 200) throw new Error(`publish ${r.status} ${JSON.stringify(r.data)}`);
   return { h, id: m.id, seed, link: seal.linkFor({ origin: h.base, meetingId: m.id, seed }), close: () => h.close() };
 }
+
+/** What server/public.mjs sends with every page of a hosted hub. */
+export const PUBLIC_HEADERS = { 'content-security-policy': /'Content-Security-Policy': "([^"]+)"/.exec(readFileSync(new URL('../server/public.mjs', import.meta.url), 'utf8'))[1] };
 
 /** Runs in the page before anything else: WebCrypto as it was before X25519 and Ed25519. */
 export function withoutCurves() {

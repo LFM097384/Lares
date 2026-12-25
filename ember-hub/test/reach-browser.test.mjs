@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { REPO } from './helpers.mjs';
 import { docx, publishedMeeting, withoutCurves } from './reach.helpers.mjs';
 import { openZip } from '../web/zip.js';
+import { PUBLIC_HEADERS } from './reach.helpers.mjs';
 
 let launchChromium = null;
 try { ({ launchChromium } = await import('../../ember-jitsi/deps.mjs')); } catch { /* */ }
@@ -20,7 +21,9 @@ async function open(browser, { lang = 'en', off = false, init, ...opts } = {}) {
   await c.addInitScript((l) => { try { if (!localStorage.getItem('eh.lang')) localStorage.setItem('eh.lang', l); } catch { /* switched off */ } }, lang);
   if (off) await c.addInitScript(withoutCurves);
   if (init) await c.addInitScript(init);
-  const p = await c.newPage(); p.setDefaultTimeout(15_000); p.on('pageerror', (e) => errors.push(`${e.message}\n${e.stack}`));
+  // every page here runs under the headers of the hosted hub: no inline script, no eval, no foreign address
+  await c.route((u) => /^\/(?:v|p|m|new|about)?(?:\/|$)/.test(u.pathname) && !/\.\w+$/.test(u.pathname), async (r) => { if (r.request().resourceType() !== 'document') return r.fallback(); const x = await r.fetch(); return r.fulfill({ response: x, headers: { ...x.headers(), ...PUBLIC_HEADERS } }); });
+  const p = await c.newPage(); p.setDefaultTimeout(15_000); p.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); }); p.on('pageerror', (e) => errors.push(`${e.message}\n${e.stack}`));
   return { c, p, errors };
 }
 /** What the clipboard holds, as a program that reads it would see it. */
@@ -109,19 +112,20 @@ test('copy and Word: public unless chosen, and the room version always says what
     assert.equal(await p.isChecked('#tk-pick [value=public]'), true);
     let b = await taken(p, '#copy-minutes');
     for (const x of [b.html, b.text]) { assert.doesNotMatch(x, SECRET); assert.match(x, /Public version: sealed passages are left out/); assert.match(x, /library stays open on Sundays/); }
-    assert.match(b.html, /<h1>Library board<\/h1>[\s\S]*<h2>[\s\S]*<ul><li><strong>/); assert.doesNotMatch(b.text, /[#*]{2}|\*\*|<|You said this/);
+    assert.match(b.html, /<h1[^>]*>Library board<\/h1>[\s\S]*<h2>[\s\S]*<ul><li><strong>/); assert.doesNotMatch(b.text, /[#*]{2}|\*\*|<|You said this/);
     let w = await word(); assert.equal(w.name, 'Library board (public).docx'); assert.doesNotMatch(w.body, SECRET); assert.match(w.body, /NoticePublic/);
     await shot(p, 'take-public');
     // chosen: the room version
     await p.check('#tk-pick [value=room]');
     assert.match(await p.textContent('#tk-warn'), /only in the room/); assert.match(await p.textContent('#copy-minutes'), /room-only/i); await shot(p, 'take-room');
     b = await taken(p, '#copy-minutes');
-    for (const x of [b.html, b.text]) { assert.match(x, SECRET); assert.ok(x.indexOf('Contains things said in the room') < x.search(SECRET), 'the notice comes first'); assert.doesNotMatch(x, /You said this|spoke on this/); }
+    assert.match(b.html, /<span[^>]*background-color[^>]*>[^<]*surgery/, 'highlighted'); for (const x of [b.html, b.text]) { assert.match(x, SECRET); assert.ok(x.indexOf('Contains things said in the room') < x.search(SECRET), 'the notice comes first'); assert.doesNotMatch(x, /You said this|spoke on this/); }
     w = await word(); assert.equal(w.name, 'Library board (room only).docx'); assert.match(w.body, SECRET); assert.match(w.body, /NoticeRoom[\s\S]*Contains things said in the room/); assert.match(w.foot, /Do not pass on/);
     // to-dos alone: the invoice is public, so this list needs no warning even here
     if (await p.isVisible('#copy-todos')) { b = await taken(p, '#copy-todos'); assert.match(b.text, /^Library board · to-dos[\s\S]*☐ /); assert.doesNotMatch(b.text, SECRET); }
     await p.reload(); await p.waitForSelector('#take'); assert.equal(await p.isChecked('#tk-pick [value=public]'), true, 'the choice is not remembered');
-    assert.deepEqual(errors, []); await c.close();
+    // Chrome holds the HTML it puts on the clipboard against the page's policy and says so; the styles arrive all the same (checked above)
+    assert.deepEqual(errors.filter((e) => !/^Applying inline style violates/.test(e)), []); await c.close();
 
     // no clipboard interface at all: the old command still carries both forms
     const old = await open(browser, { init: () => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); window.taken = {}; const set = DataTransfer.prototype.setData; DataTransfer.prototype.setData = function (t, v) { window.taken[t] = v; return set.call(this, t, v); }; } });
@@ -157,7 +161,7 @@ test('import: a Teams .docx, a numbered 飞书妙记 file with names filled in, 
     await p.fill('[data-name-for="说话人 1"]', '何静怡'); await p.fill('[data-name-for="说话人 2"]', '周建国'); await p.fill('[data-name-for="说话人 3"]', '何静怡'); await shot(p, 'import-names');
     assert.equal(await p.inputValue('#title'), '周会', 'a title that was typed stays'); assert.equal(await p.inputValue('#date'), '2026-10-20'); await p.selectOption('#me-seat', { label: '周建国' }); await p.click('#process'); await p.waitForURL('**/m/**');
     assert.equal(posts.length, 1); assert.equal(posts[0].myLabel, '周建国');
-    assert.deepEqual([...new Set(JSON.parse(posts[0].transcript).lines.map((l) => l.speaker))], ['何静怡', '周建国']);
+    assert.deepEqual([...new Set(JSON.parse(posts[0].transcript).lines.map((l) => l[0]))], ['何静怡', '周建国']);
     await p.waitForSelector('#review'); assert.deepEqual(errors, []); await c.close();
 
     const m = await open(browser, { lang: 'zh', viewport: { width: 390, height: 844 } });

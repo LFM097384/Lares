@@ -46,7 +46,11 @@ test('names for numbered speakers: two numbers can be one person, odd names surv
   assert.deepEqual([r.speakers, r.report.unnamed], [['何静怡', '说话人 2'], ['说话人 2']]);
   const odd = renameSpeakers(p, { '说话人 1': 'Okafor, Tom: "TJ" [guest] <x>', '说话人 2': '12:30\n李' });
   assert.deepEqual(parse(serializeTranscript(odd)).speakers, ['Okafor, Tom: "TJ" [guest] <x>', '12:30 李', '说话人 3']);
-  for (const bad of ['{"type":"ember.transcript","v":1,"lines":"x"}', '{"type":"ember.transcript"', '{"type":"ember.transcript","v":1,"lines":[null,{"speaker":{},"text":5}]}']) assert.doesNotThrow(() => parse(bad));
+  // the hosted hub refuses lines of more than 8,000 characters (server/public.mjs)
+  const long = { lines: [{ speaker: 'A', text: 'word '.repeat(4000).trim() }, { speaker: 'B', text: '字'.repeat(9000), t: 3 }, ...Array.from({ length: 900 }, (_, i) => ({ speaker: 'A', text: `point ${i}`, t: i }))] }, sent = serializeTranscript(long);
+  assert.ok(sent.split('\n').every((l) => l.length < 5000)); const back = parse(sent).lines;
+  for (const who of ['A', 'B']) assert.equal(back.filter((l) => l.speaker === who).map((l) => l.text).join('').replace(/\s/g, ''), long.lines.filter((l) => l.speaker === who).map((l) => l.text).join('').replace(/\s/g, ''));
+  for (const bad of ['{"type":"ember.transcript","v":1,"lines":[["a"],[],[1,2,3]]}', '{"type":"ember.transcript","v":1,"lines":"x"}', '{"type":"ember.transcript"', '{"type":"ember.transcript","v":1,"lines":[null,{"speaker":{},"text":5}]}']) assert.doesNotThrow(() => parse(bad));
 });
 
 test('text files: UTF-8, UTF-16 with and without a mark, GBK, Windows-1252', () => {

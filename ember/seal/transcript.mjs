@@ -260,14 +260,21 @@ function guessTool(text, fmt, layout, lines) {
 
 // ---------- the hub's own form: exactly the lines the user checked, names included ----------
 const OWN = 'ember.transcript';
-/** serializeTranscript({format, lines}) → text that parseTranscriptFile reads back unchanged, whatever the names contain. */
-export const serializeTranscript = ({ format = 'plain', lines }) => JSON.stringify({ type: OWN, v: 1, format, lines: lines.map(({ speaker, text, t }) => ({ speaker, text, t })) });
+/**
+ * serializeTranscript({format, lines}) → text that parseTranscriptFile reads back unchanged, whatever the names contain.
+ * JSON with one turn on each line, as [name, seconds|null, words]: the hosted hub refuses very long lines, so a turn of
+ * more than 4,000 characters goes as several.
+ */
+export function serializeTranscript({ format = 'plain', lines }) {
+  const rows = lines.flatMap(({ speaker, text, t }) => (text.match(/[\s\S]{1,4000}(?=[\s.!?。！？，,]|$)|[\s\S]{1,4000}/g) || []).map((part) => JSON.stringify([speaker, t ?? null, part.trim()])));
+  return `{"type":"${OWN}","v":1,"format":${JSON.stringify(format)},"lines":[\n${rows.join(',\n')}\n]}`;
+}
 function fromOwn(text) {
   if (!/^\s*\{\s*"type"\s*:\s*"ember\.transcript"/.test(text)) return null;
   let d; try { d = JSON.parse(text); } catch { return null; }
   if (d.v !== 1 || !Array.isArray(d.lines)) return null;
   const one = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-  const lines = d.lines.map((l) => ({ speaker: one(l?.speaker).slice(0, 80) || 'Unknown', text: one(l?.text), ...(Number.isFinite(l?.t) ? { t: l.t } : {}) })).filter((l) => l.text);
+  const lines = d.lines.filter(Array.isArray).map(([who, t, text]) => ({ speaker: one(who).slice(0, 80) || 'Unknown', text: one(text), ...(Number.isFinite(t) ? { t } : {}) })).filter((l) => l.text);
   return { format: ['vtt', 'srt'].includes(d.format) ? d.format : 'plain', layout: 'own', lines };
 }
 const finish = (r, tool, skipped) => {
