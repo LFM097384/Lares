@@ -1,0 +1,71 @@
+# User interview about a shared grocery app, two users and two researchers (fictional evaluation transcript)
+Nadia Brandt: Thanks for making the time, both of you. I'm Nadia, this is Colm, he takes notes. There are no right answers. We're testing the app, not you.
+Colm Reyes: Hi. I might jump in now and then.
+Yusuf Demir: No problem.
+Greta Lind: Sure, hello.
+Nadia Brandt: So you two share a flat, and you both use the app. How long now?
+Greta Lind: Since the summer. June, I think.
+Yusuf Demir: I only started in September, really. Before that I had it installed, but I never opened it.
+Nadia Brandt: And what made you start?
+Yusuf Demir: Greta stopped answering my messages about milk.
+Greta Lind: That's true. I said, put it on the list or it doesn't exist.
+Nadia Brandt: When you use it now, talk me through the last time.
+Yusuf Demir: Yesterday. I was in the shop, opened the list, there were twelve things on it. I bought maybe nine. And then at home it turned out she had already bought the rice.
+Colm Reyes: Was the rice still on the list?
+Yusuf Demir: Yes, it was still there. That's my main complaint, honestly. The list doesn't update.
+Greta Lind: It does update. I just hadn't ticked it off. I ticked it off when I got home.
+Yusuf Demir: Oh. So it wasn't the app.
+Greta Lind: No, that one was me. But there is a delay sometimes. In the shop in the basement there's no signal, and then it only syncs when you're back upstairs.
+Colm Reyes: How often does that happen?
+Greta Lind: Every time I go to that shop. So twice a week or so.
+Nadia Brandt: What would you want it to do there?
+Greta Lind: Just tell me. If it said, you're offline, this list is from ten o'clock, that would be enough. I don't need it to work offline.
+Yusuf Demir: I'd want it to work offline.
+Nadia Brandt: So for you it's a warning, and for you it's real offline use.
+Greta Lind: Yes.
+Yusuf Demir: Yes. Although if it's one or the other, the warning is better than nothing.
+Nadia Brandt: Okay. Let me ask about the shared costs feature. Do you use it?
+Greta Lind: We tried. We used it for three weeks and stopped.
+Nadia Brandt: What happened?
+Greta Lind: It splits everything in half. But I don't eat meat, so I was paying for his sausages.
+Yusuf Demir: You can change the split.
+Greta Lind: Can you?
+Yusuf Demir: I think so. You press on the item for a long time and there's a slider.
+Colm Reyes: There is, yes. It's in there since version three.
+Greta Lind: Well, I never found it. Then I take back that it can't do it. But nobody would find that.
+Nadia Brandt: That's useful. If the slider were visible right away, would you go back to using it?
+Greta Lind: Maybe. I don't want to promise. We have a spreadsheet now and it works.
+Yusuf Demir: I would. I hate the spreadsheet.
+Nadia Brandt: Fair enough. What about the price? You're on the free version. There's a paid one for 3.99 a month.
+Yusuf Demir: I wouldn't pay for a shopping list.
+Greta Lind: I might, if it was for the whole flat and not per person. Per person, no.
+Colm Reyes: It's per person at the moment, right?
+Nadia Brandt: At the moment, yes. We're thinking about a household price, but nothing is decided, so please don't take that as a promise.
+Greta Lind: What would it be?
+Nadia Brandt: I don't know. What would feel okay?
+Greta Lind: Five for the flat, maybe. Not more than six.
+Yusuf Demir: For five I'd probably split it with her. So I suppose I would pay for a shopping list.
+Nadia Brandt: Ha. Okay. Any features you'd get rid of?
+Yusuf Demir: The recipes. I have never used them.
+Greta Lind: No, keep the recipes, I use those every weekend.
+Yusuf Demir: You do? Okay, then hide them for me.
+Colm Reyes: Can I ask about notifications? How do you find those?
+Greta Lind: Off. I turned them off on the first day. There were about thirty a day.
+Yusuf Demir: Mine are on. I like them, that's how I know something's new.
+Nadia Brandt: Greta, would you turn them on again if there were fewer of them?
+Greta Lind: If it was one a day, a summary, then yes.
+Nadia Brandt: Is there anything about the app that made you uncomfortable? Anything private?
+Greta Lind: Hm. One thing. I had my medication on the list, for my depression, and I didn't think about the fact that he could see it. It was fine, he was nice about it. But I'd have liked a private item.
+Nadia Brandt: Thank you for telling us. We'll leave your health out of the report and only write that people want private items.
+Greta Lind: Yes, please.
+Yusuf Demir: A private item would be good for presents, too.
+Nadia Brandt: Good point. Colm, anything else from you?
+Colm Reyes: Only a request. Could you two keep a small diary for a week? Just a line each time you open the app.
+Greta Lind: I can do that.
+Yusuf Demir: I'll try. I'm not good at that kind of thing, so no guarantees.
+Colm Reyes: Whatever you manage is good. I'll send you a template tomorrow.
+Nadia Brandt: And you'll get the thirty-euro voucher by email, each of you, by Friday.
+Greta Lind: Lovely, thanks.
+Nadia Brandt: One thing from our side, and please keep this confidential: in our last test, only 38 percent of people found the cost feature at all. So you're not alone, Greta.
+Greta Lind: That makes me feel better.
+Nadia Brandt: Then thank you both, that was really helpful.

@@ -1,0 +1,68 @@
+# Quarterly planning at a small company that makes booking software for clinics (fictional evaluation transcript)
+Leonie Hartmann: Okay, let's get going. We have an hour. I want to leave with a list for the quarter that we actually believe in.
+Samir Haddad: Last quarter we had nine things on the list and shipped four.
+Leonie Hartmann: Exactly. So maximum five this time. Preferably three.
+Bridget Nolan: Can I start with support? Because it affects everything. We had 340 tickets in November, and about half of them were about the calendar sync.
+Samir Haddad: Half? That seems high.
+Bridget Nolan: 162. So a bit less than half. But yes.
+Samir Haddad: Is it still the time zone bug? I thought we fixed that in October.
+Bridget Nolan: You fixed it for Google. The Outlook people still get it.
+Samir Haddad: Hm. No, wait, we fixed it for both. I merged that myself.
+Tariq Osei: It was merged but it never went out. The Outlook part was behind a flag, and the flag is still off.
+Samir Haddad: Oh no. Right. Then it's not fixed for Outlook, that's on us. I'll switch the flag on today, after I've run the tests again.
+Leonie Hartmann: Good. Then does that make calendar sync go away as a project?
+Tariq Osei: Not completely. The flag fixes the time zones. The double bookings are something else, and we don't know the cause yet.
+Leonie Hartmann: How bad are those?
+Bridget Nolan: Rare. Six cases since the summer. But every one of them is an angry clinic.
+Leonie Hartmann: Okay, so double bookings stay on the list. First item.
+Samir Haddad: I'd put two weeks on finding the cause. I won't promise a fix in that time.
+Leonie Hartmann: Two weeks to find the cause, agreed. Next, payments. I keep hearing that we lose deals because we don't take card payments.
+Tariq Osei: Do we, though? I looked at the lost deals from the last six months, and payments was named in three out of twenty-one. Price was named in eleven.
+Leonie Hartmann: Three. Okay, that surprises me. I was sure it was more.
+Bridget Nolan: Our existing customers do ask for it, though. It's the most requested feature.
+Tariq Osei: Sure, but would they pay more for it? We haven't asked.
+Bridget Nolan: No, we haven't.
+Leonie Hartmann: So let's not build it this quarter. Bridget, could you ask ten customers whether they'd pay for it, and what?
+Bridget Nolan: I can do that. By the end of January.
+Samir Haddad: I'd like to say something for payments, though. If we wait another quarter, the integration we'd be using changes its interface, and then my prototype is worthless.
+Leonie Hartmann: How much work is in the prototype?
+Samir Haddad: Four days or so.
+Leonie Hartmann: Then we can live with losing it.
+Samir Haddad: I don't love it, but okay.
+Leonie Hartmann: Price. If eleven people said we're too expensive, do we do something about the price?
+Tariq Osei: I would not cut it. I think it's the wrong lesson. Seven of those eleven were single practitioners, and we never meant to sell to them.
+Bridget Nolan: Or we make a small plan for single practitioners. Twenty-nine a month, without the reports.
+Tariq Osei: That could work. It could also pull our small clinics down from the seventy-nine plan.
+Leonie Hartmann: How many clinics would be small enough for that?
+Tariq Osei: I'd have to look. If it's under ten percent of revenue, I'd be in favour. If it's more, I'd be against.
+Leonie Hartmann: Fair. Then look it up, and we decide next Thursday. No price change before that.
+Tariq Osei: Thursday, okay.
+Leonie Hartmann: Now, money. This is confidential, it does not leave this call: we have 7.5 months of runway at the current burn, and we're talking to two investors.
+Samir Haddad: That's less than I thought.
+Leonie Hartmann: It is. So I don't want to hire this quarter.
+Bridget Nolan: You promised me a second support person.
+Leonie Hartmann: I did, and I'm sorry. I can't do it now. If one of the two investors signs before March, you're the first hire.
+Bridget Nolan: Okay. I'd like that written down.
+Leonie Hartmann: Write it down. First hire if the round closes before March.
+Tariq Osei: Could we take somebody part-time for support, a student?
+Leonie Hartmann: Maybe. What would that cost?
+Bridget Nolan: About 900 a month for fifteen hours a week.
+Leonie Hartmann: That we can do. Go ahead, but only until the end of March, then we look again.
+Bridget Nolan: Great, thank you. I'll put the ad out this week.
+Samir Haddad: Third thing on the list, for me, is the security audit. The hospital group won't sign without it.
+Leonie Hartmann: Is that certain?
+Samir Haddad: It's in their contract draft. They need a report from an outside auditor.
+Leonie Hartmann: What does it cost?
+Samir Haddad: I have one quote, 14,000. I've asked for a second one.
+Leonie Hartmann: And the hospital group is worth what?
+Tariq Osei: 60,000 a year, if all four hospitals join. The first contract is only for one, that's 15,000.
+Leonie Hartmann: So in the worst case it pays for itself in a year, just about. Okay. We do the audit, but wait for the second quote before you sign anything.
+Samir Haddad: Yes.
+Leonie Hartmann: So. Double bookings, the audit, and the question about the small plan. Three things. I like it.
+Bridget Nolan: And the help centre rewrite?
+Leonie Hartmann: If you have time left with the student there. It's not on the list.
+Bridget Nolan: Understood.
+Tariq Osei: Before we stop, I should say that I'll be working shorter days from February. I've been diagnosed with a heart condition, it's under control, but my doctor wants me to slow down.
+Leonie Hartmann: Thank you for telling us, Tariq. We'll make it work.
+Samir Haddad: Take care of yourself, really.
+Leonie Hartmann: Same time next Thursday, then.

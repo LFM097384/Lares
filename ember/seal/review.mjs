@@ -67,7 +67,7 @@ function toBlocks(source) {
     }
     // eslint-disable-next-line no-control-regex
     text = text.split(/(\u0001\d+\u0001)/).map((p) => (/^\u0001\d+\u0001$/.test(p) ? marks[Number(p.slice(1, -1))] : plain(p))).join('');
-    return { id, topic: plain(it.topic), kind: it.kind, text, seals, provenance: [...(it.provenance || [])], origin: it.origin || 'minutes', repaired: !!it.repaired,
+    return { id, topic: plain(it.topic), kind: it.kind, text, seals, provenance: [...(it.provenance || [])], origin: it.origin || 'minutes', repaired: !!it.repaired, verified: !!it.verified,
       evidence: [...(it.evidence || [])], check: it.check ? { ...it.check } : null, edited: !!it.edited, mseq: Number(it.mseq) || 0 };
   });
 }
@@ -76,7 +76,7 @@ const toSource = (source, blocks) => {
   out.items = blocks.map((b) => ({ id: b.id, topic: b.topic, kind: b.kind, text: b.text, provenance: b.provenance,
     sensitive: b.seals.filter((s) => s.kind === 'sensitive').map((s) => ({ placeholderText: `⟦${s.id}⟧`, plaintext: s.plaintext, id: s.id, category: s.category, by: s.by })),
     names: b.seals.filter((s) => s.kind === 'name').map((s) => ({ token: `⟦${s.id}⟧`, realName: s.plaintext, public: false, id: s.id, by: s.by })),
-    origin: b.origin, repaired: b.repaired, evidence: b.evidence, check: b.check, edited: b.edited, mseq: b.mseq }));
+    origin: b.origin, repaired: b.repaired, verified: b.verified, evidence: b.evidence, check: b.check, edited: b.edited, mseq: b.mseq }));
   return out;
 };
 const literal = (text) => text.replace(PH_RE, ' \u2063 '); // what is public in a block's text; the separator stops matches across a seal
@@ -154,7 +154,7 @@ export function applyReview(source, decisions = []) {
         if (leak) bad('exposes_sealed', { sealId: leak });
         // eslint-disable-next-line no-control-regex
         const cleanText = (s) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ');
-        if (cleanText(text) !== b.text) { b.repaired = false; b.check = null; b.edited = true; }
+        if (cleanText(text) !== b.text) { b.repaired = false; b.verified = false; b.check = null; b.edited = true; }
         b.text = cleanText(text); b.topic = cleanText(topic);
         break;
       }
@@ -214,11 +214,12 @@ const SEVERITY = { high: 3, medium: 2, low: 1 };
 function scorer(source) {
   const lines = (source.lines || []).map((l) => ({ speaker: String(l?.speaker ?? ''), text: String(l?.text ?? '') }));
   const T = lines.map((l) => terms(l.text));
-  return { lines, match(text, given) {
+  return { lines, match(text, given, sure = false) {
     const c = terms(text), score = T.map((t) => overlap(c, t)), top = Math.max(0, ...score);
     const lex = top >= 0.2 ? score.map((s, i) => [s, i]).filter(([s]) => s >= Math.max(0.25, 0.7 * top)).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, i]) => i) : [];
     const mine = (given || []).filter((i) => Number.isInteger(i) && i >= 0 && i < lines.length);
-    const idx = [...new Set([...mine, ...(mine.length >= 2 ? lex.slice(0, 1) : lex)])].slice(0, 5).sort((a, b) => a - b);
+    // a verified sentence comes with the lines it was written from and checked against: no guessing by shared words
+    const idx = [...new Set(sure && mine.length ? mine : [...mine, ...(mine.length >= 2 ? lex.slice(0, 1) : lex)])].slice(0, sure ? 8 : 5).sort((a, b) => a - b);
     const joined = new Set(idx.flatMap((i) => [...T[i]]));
     return { idx, mine, support: overlap(c, joined) };
   } };
@@ -247,7 +248,7 @@ export function buildReview(source) {
   let needsAttention = 0, sealed = 0;
   const out = blocks.map((b) => {
     const pub = literal(b.text).replace(/\u2063/g, ' ').replace(/\s+/g, ' ').trim(), whole = !pub.replace(/[\p{P}\s]/gu, ''), full = fill(b.text, b.seals);
-    const { idx, mine, support } = match(full, b.evidence);
+    const { idx, mine, support } = match(full, b.evidence, b.verified), sure = b.verified;
     const evidence = idx.map((i) => lines[i]), said = evidence.map((l) => l.text).join('\n');
     const flags = [], flag = (code, severity, detail, extra = {}) => flags.push({ code, severity, detail, ...extra });
     // — what the outside can read —
@@ -266,13 +267,14 @@ export function buildReview(source) {
       if (!evidence.length || (support < 0.34 && !mine.length)) flag('weak-evidence', 'medium', 'No line of the transcript clearly supports this.');
       else if (source.checked && b.check && !mine.length) flag('weak-evidence', 'medium', 'The second check named no line that supports this; the lines shown only share words with it.');
       const nums = /[零〇一二三四五六七八九十百千万]/.test(said) ? [] : [...numbersIn(full)].filter((n) => n >= 3 && !numbersIn(said).has(n));
-      if (evidence.length && nums.length) flag('number-mismatch', nums.some((n) => !allNums.has(n)) ? 'high' : 'medium', `Not in the lines shown: ${nums.join(', ')}.`);
-      if (evidence.length && NEG.test(full) && !NEG.test(said)) flag('negation', b.check?.ok ? 'low' : 'medium', 'The claim says "not", the lines do not.');
-      if (evidence.length && b.kind === 'decision' && !DECIDED.test(said)) flag('kind-unsure', 'medium', 'Listed as a decision, but the lines do not show one.');
-      if (evidence.length && b.kind === 'todo' && !TASK.test(said)) flag('kind-unsure', 'medium', 'Listed as a task, but the lines do not show anyone taking it on.');
+      if (evidence.length && nums.length) flag('number-mismatch', nums.some((n) => !allNums.has(n)) ? 'high' : sure ? 'low' : 'medium', `Not in the lines shown: ${nums.join(', ')}.`);
+      if (evidence.length && NEG.test(full) && !NEG.test(said)) flag('negation', b.check?.ok || sure ? 'low' : 'medium', 'The claim says "not", the lines do not.');
+      if (evidence.length && !sure && b.kind === 'decision' && !DECIDED.test(said)) flag('kind-unsure', 'medium', 'Listed as a decision, but the lines do not show one.');
+      if (evidence.length && !sure && b.kind === 'todo' && !TASK.test(said)) flag('kind-unsure', 'medium', 'Listed as a task, but the lines do not show anyone taking it on.');
       const after = [...new Set(idx.flatMap((i) => [i + 1, i + 2]))].filter((i) => i < lines.length && !idx.includes(i)).map((i) => lines[i]);
-      if (!HEDGED.test(full) && b.kind !== 'decision' && after.some((l) => CONCEDES.test(l.text) || (OBJECTS.test(l.text) && !evidence.some((e) => e.speaker === l.speaker)))) flag('contested', 'medium', 'Someone objected or conceded right after this was said; check that it still stood.');
-      if (new Set((mine.length ? mine : idx).map((i) => lines[i].speaker)).size > 1) flag('several-speakers', ONE_VIEW.test(full) ? 'medium' : 'low', ONE_VIEW.test(full) ? 'Presented as one view, but drawn from more than one speaker.' : 'Drawn from more than one speaker; check that their points are not merged.');
+      if (!HEDGED.test(full) && b.kind !== 'decision' && after.some((l) => CONCEDES.test(l.text) || (OBJECTS.test(l.text) && !evidence.some((e) => e.speaker === l.speaker)))) flag('contested', sure ? 'low' : 'medium', 'Someone objected or conceded right after this was said; check that it still stood.');
+      const oneView = ONE_VIEW.test(full) && !(sure && /\b(?:another|the other|others)\b|另一|也有/i.test(full)); // "one view …; another …" keeps them apart
+      if (new Set((mine.length ? mine : idx).map((i) => lines[i].speaker)).size > 1) flag('several-speakers', oneView ? 'medium' : 'low', oneView ? 'Presented as one view, but drawn from more than one speaker.' : 'Drawn from more than one speaker; check that their points are not merged.');
     }
     if (b.repaired) flag('rewritten', 'medium', 'Ember found an error in its first version and rewrote this.');
     // — is it sealed for a good reason? —

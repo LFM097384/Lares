@@ -1,0 +1,66 @@
+# Stream ecology group, weekly meeting (fictional evaluation transcript)
+Ines Falk: Right, I think that's everybody. Aisha, can you see the slides? Good. So, loggers first, then the manuscript, then the field season if we get that far.
+Dmitri Volkov: Loggers. Okay. We put out fourteen in April and we got eleven back. Three are gone, probably the flood on the ninth.
+Rowan Pryce: Two were the flood. The one at site 6 was stolen, the cable was cut.
+Dmitri Volkov: Ah, okay. Two flood, one stolen then.
+Ines Falk: And the eleven we have, are they usable?
+Dmitri Volkov: Nine are fine. Sites 4 and 9 drift. By August they read almost a degree and a half too warm against the hand thermometer.
+Aisha Bello: Is that biofouling? It looks like biofouling to me, we had the same thing in the reservoir.
+Dmitri Volkov: That was my first thought as well. I'm fairly sure it's fouling.
+Rowan Pryce: Hmm, no. I cleaned both housings in June and in July, there was nothing on them. And the drift starts exactly when the battery drops under three volts. I plotted it last night.
+Dmitri Volkov: Under three volts. Huh. Okay, then it isn't fouling, it's the batteries. I take that back.
+Aisha Bello: Which would mean the reservoir loggers could have the same problem, no?
+Rowan Pryce: Could be. I haven't looked at those. I wouldn't say anything about the reservoir yet.
+Ines Falk: So what do we do with 4 and 9? I don't love throwing data away.
+Dmitri Volkov: We could correct them with the voltage curve. It's a smooth drift.
+Ines Falk: Could we? With two loggers?
+Rowan Pryce: You'd be fitting a correction on the same data you want to use. I'd rather leave them out and show the corrected version in the supplement.
+Dmitri Volkov: Fine by me, actually. That's cleaner.
+Ines Falk: Good, then that's what we do. Main analysis on nine sites, 4 and 9 corrected in the supplement only.
+Aisha Bello: Can I ask a stupid question, do nine sites still give us enough power for the canopy effect?
+Ines Falk: Not stupid. Dmitri?
+Dmitri Volkov: I don't know. With eleven it was borderline. I'd have to rerun the simulation.
+Ines Falk: Please do, before we write anything about canopy.
+Dmitri Volkov: Yes. I can have it by Wednesday.
+Ines Falk: Okay. Manuscript. This next bit stays in this room, please, it's not published: the canopy effect on the nine good sites is 2.3 degrees at the daily maximum.
+Aisha Bello: Wow, that's more than I expected.
+Rowan Pryce: More than the models say, too. Which makes me a bit nervous. If the shaded sites are also the ones with groundwater coming in, some of that is groundwater and not shade.
+Ines Falk: Do we know that they are?
+Rowan Pryce: No. That's my point, we never measured it. For two of them I'd guess yes.
+Aisha Bello: The conductivity data might tell us. Groundwater is usually saltier there. I could check that, it's only a day's work.
+Ines Falk: That would be great. Would you?
+Aisha Bello: Sure, but not this week. End of next week.
+Ines Falk: Fine. So until then we call it a difference between shaded and open sites, not an effect of shade. Everybody okay with that wording?
+Rowan Pryce: Yes, very much.
+Dmitri Volkov: Yes.
+Ines Falk: Submission. I had said the third of March.
+Dmitri Volkov: With the rerun and the conductivity thing that's tight.
+Ines Falk: It is. What if we say the seventeenth? The special issue closes on the thirty-first, so there's room.
+Aisha Bello: The seventeenth works for me.
+Ines Falk: Then the seventeenth of March, not the third. And Rowan, I'd like you to be first author on this one, you've done most of the work.
+Rowan Pryce: Oh. Thank you. Can I think about it? I'm not sure I can carry the revisions while I finish the thesis.
+Ines Falk: Of course. Let me know when you know.
+Dmitri Volkov: Field season. New loggers are 620 euros each if we order ten or more, 710 otherwise.
+Ines Falk: How many do we need?
+Dmitri Volkov: To get back to fourteen? Five. Three lost and two with the battery problem.
+Rowan Pryce: You don't need to replace those two, you change the batteries. Three.
+Dmitri Volkov: True. Three, then. So we don't get the discount.
+Ines Falk: Three at 710. That's a bit over two thousand, that's fine, the field budget can take it. Go ahead and order them.
+Dmitri Volkov: Will do.
+Rowan Pryce: One idea, and it's only an idea: we could lock the housings to the bridge piers this time.
+Ines Falk: We'd need permission from the roads people for that. Let's see. Not now.
+Aisha Bello: What about the upper reach? Are we sampling there?
+Ines Falk: That depends on the permit. If it comes through by the twentieth of April, we do both reaches. If it doesn't, only the lower one.
+Aisha Bello: And who's chasing the permit?
+Ines Falk: I am. I'll call them on Monday.
+Rowan Pryce: There's one thing from my side. I may have to go home at short notice in the spring, my mother has started chemotherapy. So please don't plan anything that only I can do in April.
+Ines Falk: I'm sorry, Rowan. Of course. We'll plan around it.
+Aisha Bello: If it helps, I can learn the logger download from you before then.
+Rowan Pryce: That would help a lot, thanks.
+Ines Falk: Okay. Last thing, the outreach day at the school. Did we say yes?
+Aisha Bello: We said maybe. They want an answer by Friday.
+Dmitri Volkov: I'm against it, honestly. It's a whole day in the middle of the field season.
+Aisha Bello: I'd still like to do it. Half a day would be enough.
+Ines Falk: I can see both. Let's not settle it now. Aisha, ask them whether a half day is possible, and then we decide.
+Aisha Bello: Okay, I'll write to them today.
+Ines Falk: Thanks, everybody.

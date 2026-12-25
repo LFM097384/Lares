@@ -5,20 +5,26 @@
 // that calls the real runGate with a `trace` callback (to see L3 claims that later layers deleted) and keeps the
 // transcript object it was given, so buildPseudonyms() reproduces the exact token → real-name table.
 //
+// Two ways to the claims. With an LLM the minutes are written from the numbered, masked transcript and every sentence is
+// checked against its lines (minutes.mjs), because the gate's rewrite of shuffled fragments produced most of the errors;
+// the finished text then passes the gate's re-identification check (L4) and its deterministic layers. Without an LLM, or
+// when that fails, the claims come from the gate's own pipeline as described above. Sealing is the same for both.
+//
 // Provenance (which speaker label(s) a claim came from) is computed HERE, in memory, after the gate: the gate's claims
 // carry no speaker link. With an LLM: one alignment call over pseudonymised lines (labels S1…Sn, names masked) and the
 // final claims; otherwise (or on failure) a deterministic lexical alignment against the lines. Nothing is written to
 // disk or memory; the returned `source` is the private material the hub must hold to re-seal (trust assumption).
 import { randomUUID } from 'node:crypto';
 import { createSession } from '../core/index.mjs';
-import { runGate } from '../core/gate/gate.mjs';
+import { runGate, verifyClaims, DROP } from '../core/gate/gate.mjs';
 import { buildPseudonyms } from '../core/gate/pseudonym.mjs';
 import { expandPublicContext } from '../core/gate/l2.mjs';
 import { redactPII, PUBLIC_FIGURES } from '../core/gate/l1.mjs';
-import { dominantLang, selfFigures } from '../core/gate/guard.mjs';
+import { dominantLang, selfFigures, maskSelfFigures } from '../core/gate/guard.mjs';
 import { chatJSON } from '../core/gate/llm.mjs';
 import { POLICY } from './policy.mjs';
-import { confidentialFigures, figureSpans, personalSpans, hasPersonalCue } from './sensitive.mjs';
+import { confidentialFigures, figureSpans, personalSpans, hasPersonalCue, CONFIDENTIAL_CUES } from './sensitive.mjs';
+import { writeMinutes, checkBatch, verifiedQuotes } from './minutes.mjs';
 import { TOKEN_RE, terms, overlap } from './lexical.mjs';
 import { b64u, randomBytes } from './util.mjs';
 
@@ -196,6 +202,31 @@ export function nameFilter(clean, roster, { seed = 1, lang = 'en', shared = [] }
   return { texts, outgoing: (t) => maskCjk(apply(contact(t))) };
 }
 const guardLLM = (llm, outgoing) => llm && ({ ...llm, chat: (messages, opts) => llm.chat(messages.map((m) => (m.role === 'system' ? m : { ...m, content: outgoing(m.content) })), opts) });
+/** Names, places and figures in `text` made of words that occur only behind a room-only item (exact substrings). */
+export function tellingSpans(text, telling) {
+  const s = String(text ?? ''), out = [];
+  if (!telling?.size) return out;
+  for (const r of s.matchAll(/[\u3400-\u9fff]+/g)) {
+    let a = -1;
+    for (let i = 0; i <= r[0].length; i++) {
+      const hit = i + 1 < r[0].length && telling.has(r[0].slice(i, i + 2));
+      if (hit && a < 0) a = i;
+      if (!hit && a >= 0) { if (i - a >= 2) out.push(r[0].slice(a, i + 1)); a = -1; } // two bigrams in a row: at least three characters
+    }
+  }
+  for (const m of s.matchAll(/(?<=\S\s+)\p{Lu}[\p{L}'’-]{2,}|\d+(?:[.,]\d+)*%?/gu)) if (m[0].replace(/\D/g, '').length !== 1 && [...terms(m[0])].some((w) => telling.has(w))) out.push(m[0]);
+  return [...new Set(out)];
+}
+const UNCHECKED = { en: 'This sentence could not be checked against the transcript.', zh: '这句话没能与转写核对。' };
+/** The gate's deterministic layers (names, contacts, affiliations, officers, tokens) over finished texts, one by one. */
+async function gateLayers(texts, transcript, { seed, ctx }) {
+  const at = transcript.lines.length, mark = (i) => `⟪${i}⟫ `;
+  // the transcript goes in as well: the layers learn from it which names and organisations belong to the people present
+  const out = await runGate({ ...transcript, lines: [...transcript.lines, ...texts.map((t, i) => ({ speakerId: null, speakerName: '', text: mark(i) + t }))] }, { llm: null, layers: ['L1', 'L2'], publicContext: ctx, seed });
+  const res = texts.map(() => '');
+  for (const c of out.claims.slice(-(at + texts.length))) { const m = claimText(c).match(/⟪(\d+)⟫\s*([\s\S]*)$/); if (m) res[Number(m[1])] = m[2].trim(); }
+  return res;
+}
 const claimText = (c) => (typeof c === 'string' ? c : String(c?.text ?? ''));
 
 /**
@@ -219,26 +250,10 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   step('denaming');
   const { texts: fed, outgoing } = nameFilter(clean, roster, { seed, lang: L, shared: expandPublicContext(ctx) });
   llm = guardLLM(llm, outgoing);
-  let cap = null;
-  const traces = {};
-  const gate = {
-    async runGate(transcript, opts) {
-      cap = { transcript, opts };
-      const out = await runGate(transcript, { ...opts, seed, trace: (stage, sections) => { traces[stage] = JSON.parse(JSON.stringify(sections)); } });
-      cap.out = out;
-      return out;
-    },
-  };
-  const s = createSession({ sid: randomUUID(), roster, policy: { k: 1, publicContext: ctx, pseudonym: true, lang: L }, llm, gate });
-  for (const m of roster) s.join(m);
-  let ts = Date.parse(date || '') || Date.now();
-  clean.forEach((l, i) => s.ingest({ speakerId: idOf.get(l.speaker), text: fed[i], ts: ts += 1000, final: true }));
-  let d;
-  try { d = await s.draft({}); } finally { s.end(); }
-
-  step('minutes');
-  const shared = expandPublicContext(cap.opts.publicContext || ctx);
-  const P = buildPseudonyms(cap.transcript, { seed, lang: cap.transcript.lang || L, shared });
+  const ts = Date.parse(date || '') || Date.now();
+  const shared = expandPublicContext(ctx);
+  const transcript = { roster, lines: clean.map((l, i) => ({ speakerId: idOf.get(l.speaker), speakerName: l.speaker, text: fed[i] })), lang: L };
+  const P = buildPseudonyms(transcript, { seed, lang: L, shared });
   const tokenOf = new Map(P.entries.filter((e) => e.token).map((e) => [e.token, e]));
   // the mask keeps a possessive after the token ("[Person 2]'s"), so the name itself is stored without it
   const realOf = (e) => String(e.display || e.names?.[0] || '').replace(/['’]s$/, '');
@@ -251,6 +266,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   // The room still sees the matter itself; who said it lives only in the attribution seals (sealed to the speaker).
   const isPublic = (e) => !!e && (!!e.public || PUB.has(realOf(e)));
   const NEU = L === 'zh' ? ['一位参会者', '另一位参会者'] : ['a participant', 'another participant'];
+  const OTHER = L === 'zh' ? '某人' : 'someone'; // a person who is talked about, not one of those present
   const privateNames = [...new Set([...labels, ...P.entries.filter((e) => !isPublic(e)).flatMap((e) => [realOf(e), ...(e.names || [])])]
     .map((n) => String(n || '').replace(/['’]s$/, '').trim()).filter((n) => n.length >= 2 && !PUB.has(n)))];
   const nameParts = new Set(privateNames);
@@ -265,47 +281,104 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     // one pass in text order: masked token | S-label | a real name the model wrote anyway
     const ANY = new RegExp(`${TOKEN_RE.source}|(?<![\\p{L}\\p{N}])S\\d{1,2}(?![\\p{L}\\p{N}])${NAME_RE ? `|${NAME_RE.source}` : ''}`, 'gu');
     return String(t ?? '').replace(ANY, (m) => {
-      if (m[0] === '[') { const e = tokenOf.get(m); return isPublic(e) && realOf(e) ? realOf(e) : ref(m); }
+      if (m[0] === '[') { const e = tokenOf.get(m); return isPublic(e) && realOf(e) ? realOf(e) : /^\[(?:Person|人物)/.test(m) ? OTHER : ref(m); }
       return ref(/^S\d/.test(m) ? m : m.split(/\s+/)[0]);
-    }).replace(/(^|[.!?]\s+)(a|another) participant/g, (_, p, w) => `${p}${w[0].toUpperCase()}${w.slice(1)} participant`);
+    }).replace(/(^|[.!?]\s+)(a participant|another participant|someone)\b/g, (_, p, w) => `${p}${w[0].toUpperCase()}${w.slice(1)}`);
   };
+  const doubled = [...publicWords].filter((w) => w.length > 2).map((w) => new RegExp(`(?<![\\p{L}])(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?:['’]s)?\\s+\\1(?![\\p{L}])`, 'gu'));
+  const once = (t) => doubled.reduce((x, re) => x.replace(re, '$1'), t).replace(/\b(a participant) and \1\b/gi, 'two participants'); // "Daniel Kahneman Kahneman paper"
   const own = selfFigures(clean.map((l) => l.text));
   const ownText = own.map((f) => `${f.value}${f.pct ? '%' : ''}`).join(' / ');
 
   const namesIn = (t) => [...new Set(String(t).match(TOKEN_RE) || [])].map((tok) => tokenOf.get(tok)).filter((e) => e && realOf(e))
     // the gate learns possessive forms ("Daniel Kahneman's") as names and then misses its own public-figure list: re-check the stem
     .map((e) => ({ token: e.token, realName: realOf(e), public: !!e.public || PUB.has(realOf(e)) }));
-  const items = [];
-  for (const it of d.items) {
-    const kind = KIND_MAP[it.kind] || 'idea';
-    if (it.roleRisk) { // the gate would cut it from the public release: seal the whole claim for the room
-      items.push({ topic: it.topic, kind, text: WITHHELD, gateText: it.text, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(it.text), category: 'role', by: 'gate' }], names: [], why: 'role-revealing' });
-      continue;
+  const maskedLines = clean.map((l, i) => ({ speaker: l.speaker, text: redactButDates(P.mask(fed[i]).text, roster) }));
+  step('minutes');
+  let telling = new Set(); // words that occur only in what is sealed for the room (set by fromEvidence)
+  let items = [];
+  if (llm) { try { items = await fromEvidence(); } catch { items = []; } }
+  const written = items.length > 0;
+  if (!written) items = await fromGate();
+
+  async function fromEvidence() {
+    const speakerToken = new Map(P.entries.filter((x) => x.kind === 'speaker').map((x) => [x.id, x.token]));
+    // one namespace for people: the line label is the token that stands for that person in the text; public figures by name
+    const seen = maskedLines.map((l) => ({ who: speakerToken.get(idOf.get(l.speaker)) || '[Speaker]', text: l.text.replace(TOKEN_RE, (m) => { const x = tokenOf.get(m); return isPublic(x) && realOf(x) ? realOf(x) : m; }) }));
+    const got = (await writeMinutes(llm, seen, { lang: L })).items;
+    const cue = (x) => x.lines.some((i) => [-2, -1, 0, 1, 2].some((k) => CONFIDENTIAL_CUES.test(clean[i + k]?.text ?? '')));
+    const inRoom = (x) => x.room === 'personal' || (x.room === 'unpublished' && cue(x));
+    // the gate's own checks, on the finished text: who could be recognised (L4), then every deterministic layer
+    const open = got.filter((x) => !inRoom(x));
+    const v = await verifyClaims(open.map((x) => x.text), roster, { llm, publicContext: ctx, lang: L });
+    const changed = [];
+    open.forEach((x, i) => { const r = v.items[i]; if (r === DROP) x.withheld = 'deleted-by-gate'; else if (r.risk) x.withheld = 'role-revealing'; else if (r.text !== x.text) { x.before = x.text; x.text = r.text; changed.push(x); } });
+    if (changed.length) { // the gate reworded these: they must still be true, otherwise only the room gets the checked version
+      const ok = await checkBatch(llm, seen, changed, L).catch(() => []);
+      changed.forEach((x, i) => { if (!ok[i]?.ok) { x.text = x.before; x.withheld = 'deleted-by-gate'; } });
     }
-    const sensitive = own.length && FIGURE_RE.test(it.text) ? [{ placeholderText: L === 'zh' ? '[某数值]' : '[a figure]', plaintext: ownText, category: 'figure', by: 'gate' }] : [];
-    FIGURE_RE.lastIndex = 0;
-    items.push({ topic: it.topic, kind, text: it.text, gateText: it.text, sensitive, names: namesIn(it.text) });
+    const topics = [...new Set(got.map((x) => x.topic || (L === 'zh' ? '讨论' : 'Discussion')))];
+    const done = await gateLayers([...got.map((x) => x.text), ...topics], transcript, { seed, ctx });
+    const topicOf = new Map(topics.map((t, i) => [t, done[got.length + i] || (L === 'zh' ? '讨论' : 'Discussion')]));
+    const own = selfFigures(clean.map((l) => l.text));
+    // words that occur nowhere but in the lines behind a room-only item must not come back in a public heading or sentence
+    const kept = got.filter(inRoom), behind = new Set(kept.flatMap((x) => x.lines)), usual = new Set(clean.flatMap((l, i) => (behind.has(i) ? [] : [...terms(l.text)])));
+    telling = new Set(kept.flatMap((x) => [...terms(x.text)]).filter((w) => !usual.has(w)));
+    const neutral = (t) => ([...terms(t)].some((w) => telling.has(w)) ? (L === 'zh' ? '其他' : 'Other matters') : t);
+    return got.map((x, i) => {
+      const topic = neutral(roomText(P.finalize(topicOf.get(x.topic || (L === 'zh' ? '讨论' : 'Discussion'))))), safe = once(roomText(P.finalize(done[i] || x.text)));
+      const by = verifiedOrder(x), base = { kind: x.kind, names: [], gateText: safe, lines: by, said: [...new Set(by.slice(0, Math.max(1, x.quotes.length)).map((n) => clean[n].speaker))], _fixed: x.fixes > 1, _unchecked: x.unchecked };
+      const sealed = (category, why, t = topic) => ({ topic: t, ...base, text: WITHHELD, sensitive: [{ placeholderText: WITHHELD, plaintext: safe, category, by: why === 'room-only' ? (hasPersonalCue(safe) || x.room === 'unpublished' ? 'both' : 'model') : 'gate' }], why });
+      if (inRoom(x)) return sealed(x.room, 'room-only', L === 'zh' ? '会内事项' : 'Room-only');
+      if (x.withheld) return sealed(x.withheld === 'role-revealing' ? 'role' : 'withheld', x.withheld);
+      const text = roomText(maskSelfFigures(safe, own, { lang: L })), ph = L === 'zh' ? '[某数值]' : '[a figure]';
+      return { topic, ...base, text, gateText: text, sensitive: text !== safe && text.includes(ph) ? [{ placeholderText: ph, plaintext: ownText, category: 'figure', by: 'gate' }] : [] };
+    });
+    function verifiedOrder(x) { // lines with a verified quote first
+      const q = verifiedQuotes(x.quotes, seen).lines;
+      return [...new Set([...q, ...x.lines])];
+    }
   }
-  // claims the rewrite (L3) produced that later layers (L4 verifier / verbatim guard) deleted → sealed for the room
-  const finals = d.items.map((i) => terms(i.text));
-  for (const sec of traces.L3 || []) for (const c of sec?.claims || []) {
-    const t = claimText(c).trim();
-    if (!t) continue;
-    const tt = terms(t);
-    if (tt.size < 3 || finals.some((f) => overlap(tt, f) >= 0.5 || overlap(f, tt) >= 0.5)) continue;
-    const topic = P.finalize(String(sec.topic || (L === 'zh' ? '讨论' : 'Discussion')));
-    items.push({ topic, kind: KIND_MAP[c?.kind] || 'idea', text: WITHHELD, gateText: P.finalize(t), sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(t), category: 'withheld', by: 'gate' }], names: [], why: 'deleted-by-gate' });
+
+  async function fromGate() {
+    const items = [], traces = {};
+    const gate = { runGate: (t, opts) => runGate(t, { ...opts, seed, trace: (stage, sections) => { traces[stage] = JSON.parse(JSON.stringify(sections)); } }) };
+    const s = createSession({ sid: randomUUID(), roster, policy: { k: 1, publicContext: ctx, pseudonym: true, lang: L }, llm, gate });
+    for (const m of roster) s.join(m);
+    clean.forEach((l, i) => s.ingest({ speakerId: idOf.get(l.speaker), text: fed[i], ts: ts + 1000 * (i + 1), final: true }));
+    let d;
+    try { d = await s.draft({}); } finally { s.end(); }
+    for (const it of d.items) {
+      const kind = KIND_MAP[it.kind] || 'idea';
+      if (it.roleRisk) { // the gate would cut it from the public release: seal the whole claim for the room
+        items.push({ topic: it.topic, kind, text: WITHHELD, gateText: it.text, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(it.text), category: 'role', by: 'gate' }], names: [], why: 'role-revealing' });
+        continue;
+      }
+      const sensitive = own.length && FIGURE_RE.test(it.text) ? [{ placeholderText: L === 'zh' ? '[某数值]' : '[a figure]', plaintext: ownText, category: 'figure', by: 'gate' }] : [];
+      FIGURE_RE.lastIndex = 0;
+      items.push({ topic: it.topic, kind, text: it.text, gateText: it.text, sensitive, names: namesIn(it.text) });
+    }
+    // claims the rewrite (L3) produced that later layers (L4 verifier / verbatim guard) deleted → sealed for the room
+    const finals = d.items.map((i) => terms(i.text));
+    for (const sec of traces.L3 || []) for (const c of sec?.claims || []) {
+      const t = claimText(c).trim();
+      if (!t) continue;
+      const tt = terms(t);
+      if (tt.size < 3 || finals.some((f) => overlap(tt, f) >= 0.5 || overlap(f, tt) >= 0.5)) continue;
+      const topic = P.finalize(String(sec.topic || (L === 'zh' ? '讨论' : 'Discussion')));
+      items.push({ topic, kind: KIND_MAP[c?.kind] || 'idea', text: WITHHELD, gateText: P.finalize(t), sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(t), category: 'withheld', by: 'gate' }], names: [], why: 'deleted-by-gate' });
+    }
+    return items;
   }
 
   // provenance
-  const maskedLines = clean.map((l, i) => ({ speaker: l.speaker, text: redactButDates(P.mask(fed[i]).text, cap.transcript.roster || []) }));
   const claimsForAlign = items.map((i) => unmask(i.gateText));
   let al = { prov: new Map(), spans: new Map(), whole: new Map(), omitted: [], fix: new Map() };
   if (llm) { try { al = await llmAlign(llm, items.map((i) => i.gateText), maskedLines); } catch { /* lexical fallback */ } }
   // faithfulness repair: a claim the alignment pass found misstating the lines is replaced (or dropped). The repaired
   // text goes through the gate's own finaliser and is then de-attributed like the room layer (no private name can enter
   // the public layer this way); the deterministic backstops below still seal any confidential figure or personal clause.
-  for (const [i, fixed] of al.fix || []) {
+  for (const [i, fixed] of written ? [] : al.fix || []) {
     const it = items[i];
     if (fixed == null) { it._drop = true; continue; }
     const safe = roomText(P.finalize(fixed));
@@ -323,19 +396,20 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   const solid = (s) => String(s).replace(/\[room-only \d+\]/g, '').replace(/[\s\p{P}\p{S}]/gu, '').length;
   const sealWhole = (it, original, category, by) => { it.text = WITHHELD; it.sensitive = [{ placeholderText: WITHHELD, plaintext: roomText(original), category, by }]; it.names = []; it.topic = ROOM; };
   items.forEach((it, i) => {
-    it.provenance = checkedProvenance(al.prov.get(i), claimsForAlign[i], clean);
+    it.provenance = checkedProvenance(it.said?.length ? it.said : al.prov.get(i), claimsForAlign[i], clean);
     if (it.text === WITHHELD) { if (hasPersonalCue(it.topic) || hasPersonalCue(it.sensitive[0]?.plaintext)) it.topic = ROOM; return; }
     const original = it.text;
     // the model over-seals: a whole-claim seal needs deterministic evidence (a personal cue or a confidential figure)
     if (al.whole.has(i) && (hasPersonalCue(original) || figureSpans(original, figs).length)) { sealWhole(it, original, al.whole.get(i) || (hasPersonalCue(original) ? 'personal' : 'unpublished'), 'both'); return; }
     const model = (al.spans.get(i) || []).filter((x) => keepSpan(x.text, x.category, original, figs));
     const figHits = figureSpans(original, figs), cueHits = personalSpans(original);
-    const spans = [...new Set([...model.map((x) => x.text), ...figHits, ...cueHits])].sort((a, b) => b.length - a.length);
+    const tells = tellingSpans(original, telling);
+    const spans = [...new Set([...model.map((x) => x.text), ...figHits, ...cueHits, ...tells])].sort((a, b) => b.length - a.length);
     // who asked for this seal: the model, the deterministic backstop (keyword / confidential figure), or both
     const touches = (x, sp) => x.includes(sp) || sp.includes(x);
     const origin = (sp) => {
-      const m = model.find((x) => touches(x.text, sp)), f = figHits.some((x) => touches(x, sp)), c = cueHits.some((x) => touches(x, sp));
-      return { category: m?.category || (c ? 'personal' : f ? 'unpublished' : 'other'), by: m && (f || c) ? 'both' : m ? 'model' : 'backstop' };
+      const m = model.find((x) => touches(x.text, sp)), f = figHits.some((x) => touches(x, sp)), c = cueHits.some((x) => touches(x, sp)), t = tells.some((x) => touches(x, sp));
+      return { category: m?.category || (c ? 'personal' : f || t ? 'unpublished' : 'other'), by: m && (f || c || t) ? 'both' : m ? 'model' : 'backstop' };
     };
     for (const sp of spans) {
       if (!sp.trim() || !it.text.includes(sp)) continue; // overlapped by a longer span already sealed
@@ -349,15 +423,21 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   });
   // room-only statements no public claim covers (e.g. a private matter the gate dropped) → sealed items
   for (const o of al.omitted) {
+    if (written) { // the writer has already given this matter to the room: do not say it twice
+      if (!hasPersonalCue(o.text) && !figureSpans(o.text, figs).length && !CONFIDENTIAL_CUES.test(o.text)) continue; // ordinary content is not a secret
+      const t = terms(o.text);
+      if (items.some((it) => it.text === WITHHELD && (overlap(t, terms(it.gateText)) >= 0.5 || (hasPersonalCue(o.text) && hasPersonalCue(it.gateText) && overlap(t, terms(it.gateText)) >= 0.2)
+        || (L === 'zh' && !/[\u3400-\u9fff]/.test(o.text) && it.provenance.some((p) => o.provenance.includes(p)))))) continue;
+    }
     const masked = P.finalize(o.text);
     items.push({ topic: L === 'zh' ? '会内事项' : 'Room-only', // never the model's topic: it would describe the sealed matter
        kind: 'fact', text: WITHHELD, gateText: masked, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(o.text), category: hasPersonalCue(o.text) ? 'personal' : 'omitted', by: 'model' }], names: [], provenance: checkedProvenance(o.provenance, roomText(o.text), clean), why: 'room-only' });
   }
   for (const l of clean) delete l._terms;
   const kept = items.filter((it) => !it._drop);
-  const outItems = kept.map(({ gateText, why, _drop, _fixed, ...rest }) => rest); // eslint-disable-line no-unused-vars
+  const outItems = kept.map(({ gateText, why, lines, said, _drop, _fixed, _unchecked, ...rest }) => rest); // eslint-disable-line no-unused-vars
 
-  const meta = { meetingId: randomUUID(), title: String(title), date: date || new Date(ts).toISOString().slice(0, 10), lang: L, policy: POLICY, participants: labels.map((_, i) => `p${i + 1}`) };
+  const meta = { meetingId: randomUUID(), title: String(title), date: date || new Date(ts + 1000 * clean.length).toISOString().slice(0, 10), lang: L, policy: POLICY, participants: labels.map((_, i) => `p${i + 1}`) };
   const source = { v: 1, meta, items: outItems, speakers: labels, organiserKey: organiserKey ?? null };
   if (review) {
     const fill = (it) => it.sensitive.reduce((t, x) => t.split(x.placeholderText).join(x.plaintext), it.text);
@@ -372,8 +452,8 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     source.publicNames = [...new Set([...publicWords, ...PUBLIC_FIGURES.filter((n) => said.includes(n))])];
     source.items = outItems.map((it, i) => {
       const c = chk?.get(i);
-      return { id: `b${i + 1}`, ...it, origin: kept[i].why || 'minutes', repaired: !!kept[i]._fixed,
-        evidence: c?.lines || [], check: c ? { ok: c.ok, issue: roomText(c.issue) } : null };
+      return { id: `b${i + 1}`, ...it, origin: kept[i].why || 'minutes', repaired: !!kept[i]._fixed, verified: !!kept[i].lines && !kept[i]._unchecked,
+        evidence: kept[i].lines?.slice(0, 8) || c?.lines || [], check: kept[i]._unchecked ? { ok: false, issue: UNCHECKED[L] } : c ? { ok: c.ok, issue: roomText(c.issue) } : null };
     });
   }
   step('done');
