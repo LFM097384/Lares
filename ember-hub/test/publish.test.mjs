@@ -19,8 +19,9 @@ function scan(dir, { allow = '', extra = [] } = {}) {
   const needles = [...LINES.map((l) => l.text), ...SPEAKERS, ...SPEAKERS.flatMap((s) => s.split(' ')), 'surgery', '71.4', ...extra].filter((x) => x.length >= 4 && !allow.includes(x));
   const hits = [];
   for (const f of filesOf(dir)) {
-    const raw = readFileSync(f, 'utf8');
-    for (const n of needles) if (raw.includes(JSON.stringify(n).slice(1, -1))) hits.push(`${path.basename(f)}: ${n.slice(0, 60)}`);
+    // a four-letter name turns up in half a megabyte of base64 now and then: short needles are looked for outside the ciphertext
+    const raw = readFileSync(f, 'utf8'), clear = raw.replace(/[A-Za-z0-9_-]{40,}/g, '');
+    for (const n of needles) if ((n.length < 7 ? clear : raw).includes(JSON.stringify(n).slice(1, -1))) hits.push(`${path.basename(f)}: ${n.slice(0, 60)}`);
   }
   return hits;
 }
