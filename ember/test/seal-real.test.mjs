@@ -129,6 +129,7 @@ test('names: public figures and invented answers are ignored; no list is an erro
 
 test('cues: a hospital as a customer is not a health matter; a round that closes is about investors', () => {
   assert.ok(!hasPersonalCue('The hospital group wants a report; three hospitals joined.') && hasPersonalCue('She is in hospital until Friday.'));
+  assert.ok(!hasPersonalCue('要教育儿童不玩火') && hasPersonalCue('他下周休育儿假'));
   assert.ok(SECRET_TOPICS.some((re) => re.test('The post is filled once the round closes.')) && !SECRET_TOPICS.some((re) => re.test('The door closes at six after the last round.')));
 });
 

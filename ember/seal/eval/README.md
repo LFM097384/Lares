@@ -68,3 +68,60 @@ VCSum was not used: its repository says MIT and its paper CC BY-NC-SA, and it do
 | Held out | L_R004S06C01 | AISHELL-4 (second in its stratum) | 37 | 7 |
 
 Speakers are codes in these corpora ("PhD D"). They have invented full names here, and the real first names that occur in the ICSI and AMI text are replaced consistently by the same invented first names (absent people too). To make that map, name mentions were looked at in windows of 65 characters, in the held-out meetings too. This makes masking **easier** than in life: names are spelled correctly every time and every speaker is labelled correctly; and **harder** in no way we know of. Markers such as `{disfmarker}` are removed, fillers and broken words are kept.
+
+The AISHELL-4 meetings are spontaneous speech, but the people play roles (a factory meeting, a round of talks about safety). The AMI meetings are role play too. Only the ICSI meetings are real meetings of real groups.
+
+## Results on real meetings (December 2026, `deepseek-flash`, one run each, one judge, not blind)
+
+The main points of every meeting were written down from the transcript before its minutes were opened. "Points" counts them; for ICSI and AMI the corpus's own human summaries were compared as well.
+
+| Meeting | Wrong / public blocks | Length | Seconds | Points covered |
+| --- | --- | --- | --- | --- |
+| Baseline (`adaf4ed`) Bmr018 | 5 / 229 | 5,944 words | 270 | not counted: everything is in it |
+| Bro007 | 4 / 55 | 1,359 words | 58 | |
+| TS3005d | 5 / 167 | 3,529 words | 155 | |
+| S_R003S03C01 | 2 / 59 | 2,596 characters | 94 | |
+| **Baseline, development** | **16 / 510 (3.1 %)** | | | |
+| Final Bmr018 | 0 / 34 | 1,059 words | 61 | 19 of 20 |
+| Bro007 | 0 / 26 | 772 words | 47 | 14 of 16 |
+| TS3005d | 3 / 26 | 728 words | 56 | 9 of 10 |
+| S_R003S03C01 | 0 / 32 | 1,475 characters | 52 | 15 of 15 |
+| **Final, development** | **3 / 118 (2.5 %)** | | | |
+| Held out Bmr011 | 1 / 41 | 1,363 words | 65 | 17 of 18 |
+| Held out Bed012 | 1 / 21 | 604 words | 40 | 10 of 11 |
+| Held out IS1003d | 1 / 21 | 541 words | 53 | 8 of 10 |
+| Held out L_R004S06C01 | 0 / 29 | 3,417 characters | 43 | 9 of 9 |
+| **Final, held out** (`a8d5f8f`) | **3 / 112 (2.7 %)** | | | **44 of 48** |
+
+The rate per block hardly moved; the number of wrong sentences per meeting did (4 to under 1), because the minutes are three to six times shorter. The baseline was not usable for a long meeting: 229 blocks for one hour, the same point up to four times. The final development runs were made just before the last changes, which concern names and seals, not accuracy. Fictional sets, all seven, one run: 3 wrong of 136 public blocks; the earlier held-out errors 1, 3 and 4 are gone, 2 is still there. All of these transcripts have now been seen.
+
+### Every held-out error
+
+1. Bmr011, "a newcomer will try it next week": a joke ("OK, next week you're going to do it all") taken as a plan.
+2. Bed012, "The XML input is not in the format Java Bayes takes; an XSL transformation can convert it": listed as a decision; it was an explanation.
+3. IS1003d, "three solar cells, one in each ball": said early, later cut to one to save money. The same minutes also miss the outcome of that discussion: one button, single curve, plastic.
+
+None of the three had a flag. Also: a harmless clause in L_R004S06C01 was sealed because 教育儿童 contains 育儿 (fixed after the run, not re-run), and that meeting's minutes are a list of everything that was read out: when people give talks, the selection does not select.
+
+Remaining on the development set, all TS3005d: the questionnaire scale is given as it was before it was turned round (two blocks), and a reading of the cost sheet is listed as a decision.
+
+### Privacy on real meetings
+
+No participant's name in public in any run. The baseline published first names of absent people in all four development meetings (often flagged, never masked); the final version none in the held-out runs. "A computer science professor", "a contact at the University of Washington" stay and may be enough for insiders.
+
+### A second model as checker
+
+The auditor's question, over baseline sentences with seven known errors in two meetings:
+
+| Checker | Known errors found | Other objections | Seconds |
+| --- | --- | --- | --- |
+| `deepseek-flash` | 1 | 2 | 5–6 |
+| `deepseek-flash`, thinking | 3 | 2 | 42–132 |
+| `deepseek-v4-pro` | 0 | 0 | 12–14 |
+| `deepseek-v4-pro`, thinking | 0 | 2 | 138–172 |
+
+The larger model bought nothing. Flash with thinking helps but is slow, and the client in `core/gate/llm.mjs` switches thinking off; `processTranscript({ auditor })` takes such a client if a caller wants one. The eight runs of this table and one pass over two meetings cost about 1.3 CNY.
+
+### Cost
+
+By the account balance: baseline, four meetings, about 5.2 CNY; held out, four meetings, about 0.2 CNY. All calls about accuracy now start with the same transcript, so most of the input comes from the provider's cache (for Bmr018: 391,000 uncached input tokens before, 26,000 after). Balance figures lag by minutes, so read them as rough.
