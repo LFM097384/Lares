@@ -9,8 +9,9 @@ import { gzipSync } from 'node:zlib';
 import { Recordings } from '../server/record/recordings.mjs';
 import { download, installed, untar, manifestFor } from '../server/record/models.mjs';
 import { proxyEnv } from '../server/record/engine.mjs';
-import { wordsOf, join, cutLong, assign, buildLines, dropEcho, likeness } from '../server/record/lines.mjs';
+import { wordsOf, join, cutLong, cutEcho, assign, buildLines, dropEcho, likeness } from '../server/record/lines.mjs';
 import { npzFloats, prepareWindow, selectFrames } from '../server/record/diarizer.mjs';
+import { loudness, gainFor, amplify } from '../server/record/pcm.mjs';
 import * as V from '../web/voices.js';
 import { parseTranscriptFile } from '../../ember/seal/transcript.mjs';
 import { startHub, client, register, waitReady } from './helpers.mjs';
@@ -184,6 +185,11 @@ test('speech without a pause is cut at the quietest moment, never longer than th
   const cuts = cutLong(pcm, 0, pcm.length); assert.ok(Math.abs(cuts[0][1] - 16000 * 15) < 1700); assert.ok(cuts.every(([a, b]) => b - a <= 20 * 16000)); assert.equal(cuts.at(-1)[1], pcm.length); assert.ok(cuts.every((c, i) => !i || c[0] === cuts[i - 1][1]));
   assert.deepEqual(cutLong(pcm, 100, 5000), [[100, 5000]]);
 });
+test('quiet microphones are brought to one level; a knock does not count, and there is a limit', () => {
+  const quiet = Float32Array.from({ length: 16000 }, (_, i) => 0.01 * Math.sin(i / 5)); quiet[800] = 0.9; const l = loudness(quiet);
+  assert.ok(l > 0.009 && l < 0.011); assert.ok(Math.abs(gainFor(l, 60) - 50) < 5); assert.equal(gainFor(l, 5), 5); assert.equal(gainFor(0, 40), 40); assert.equal(gainFor(1, 40), 0.5);
+  assert.ok(Math.max(...amplify(quiet, 40)) <= 1); assert.equal(loudness(new Float32Array(0)), 0);
+});
 test('a sentence that two people share is cut where the voice changes; flickers are ignored', () => {
   const s = seg(0, 'Shall we start with the roof. Yes the offer came in yesterday.'), m = masks([0, 0, 2.4], [1, 2.45, 10]);
   assert.deepEqual(buildLines({ segments: [s], masks: { sys: m }, mode: 'room' }).map((l) => [l.voice, l.text]), [['v0', 'Shall we start with the roof.'], ['v1', 'Yes the offer came in yesterday.']]);
@@ -194,6 +200,8 @@ test('in a call the microphone is me, and what it picked up from the loudspeaker
   const sys = seg(1, 'We should move the summer party to the garden'), echo = { ...seg(1.2, 'we should move a summer party to the garden', 0.4, 'mic') }, own = seg(8, 'I agree with that', 0.4, 'mic');
   const lines = buildLines({ segments: [sys, echo, own], masks: { sys: masks([3, 0, 7]) }, mode: 'call' });
   assert.deepEqual(lines.map((l) => [l.id, l.voice]), [[1, 'v3'], [2, 'me']]); assert.ok(likeness('garden party', 'something else') < 0.3);
+  const mixed = seg(1, 'we should move the summer party to the garden but not before June please', 0.4, 'mic').words; assert.equal(join(cutEcho(mixed, sys.words).map((w) => w[1])), 'but not before June please', 'my own words after the echo stay');
+  assert.equal(cutEcho(own.words, sys.words).length, 4);
   assert.equal(dropEcho([{ from: 1, to: 2, text: 'Yes.' }], [{ from: 1, to: 3, text: 'So we move the party.' }]).length, 1, 'a short answer of my own stays');
 });
 test('names: rename, merge, split off, undo by keeping the old edits; the transcript is one the import understands', () => {
@@ -205,7 +213,7 @@ test('names: rename, merge, split off, undo by keeping the old edits; the transc
   assert.deepEqual(p.speakers, ['Dana Wolfe', 'Laura', 'Speaker 3']); assert.equal(p.lines.length, 5); assert.equal(p.lines[3].text, 'Note: 9:30 is too early.'); assert.equal(p.lines[3].t, 15);
   assert.equal(kept.names.v1, undefined, 'edits are never changed in place'); assert.deepEqual(V.merge(e, 'v1', 'v2'), e, 'merging back is no loop');
   let m = V.merge(V.merge(V.emptyEdits(), 'v0', 'v1'), 'v1', 'v0'); assert.ok(['v0', 'v1'].includes(V.rootOf(m, 'v0')));
-  assert.deepEqual(V.labelsOf(lines, V.rename(V.rename(V.emptyEdits(), 'v0', 'Li'), 'v1', 'Li'), 'zh'), { v0: 'Li', v1: 'Li 2', v2: '说话人3' });
+  assert.deepEqual(V.labelsOf(lines, V.rename(V.rename(V.emptyEdits(), 'v0', 'Li'), 'v1', 'Li'), 'zh'), { v0: 'Li', v1: 'Li', v2: '说话人3' });
   assert.deepEqual(V.nameHints([{ text: "Hi, I'm Laura, and I'm the project manager. I'm sorry." }, { text: '大家好，我叫何静怡，做产品的。' }]), ['Laura', '何静怡']);
   assert.deepEqual(V.cleanEdits({ names: { v9: 'x', v0: '  A\nB ' }, merge: { v0: 'zz' }, moved: { 99: 'v0', 1: 'v1' }, extra: ['x1', '<b>'] }, lines), { names: { v0: 'A B' }, merge: {}, moved: { 1: 'v1' }, extra: ['x1'] });
   assert.ok(V.clipsOf(V.voicesOf(lines, e)[0]).length <= 3); m = V.cleanName('（主持）王芳：'); assert.equal(m, '主持 王芳');

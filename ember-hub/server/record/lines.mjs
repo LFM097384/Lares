@@ -82,9 +82,25 @@ export function dropEcho(mic, sys) {
   });
 }
 
+/**
+ * The same, word by word: a stretch of the microphone can hold my sentence and the loudspeaker's. Runs of words the computer said within
+ * a second or so are taken out; scraps left between two such runs go with them.
+ */
+export function cutEcho(words, sys) {
+  const mine = words.map((w) => plain(w[1])), theirs = sys.map(([t, w]) => [t, plain(w)]).filter((w) => w[1]).sort((a, b) => a[0] - b[0]), gone = words.map(() => false);
+  const n = mine.filter((w) => CJK.test(w)).length > mine.length / 2 ? 4 : 3;
+  for (let i = 0; i + n <= words.length; i++) {
+    const run = mine.slice(i, i + n).join('\0'), t = words[i][0];
+    for (let k = 0; k + n <= theirs.length; k++) if (Math.abs(theirs[k][0] - t) < 1.2 && theirs.slice(k, k + n).map((w) => w[1]).join('\0') === run) { gone.fill(true, i, i + n); break; }
+  }
+  for (let a = 0; a < gone.length;) { if (gone[a]) { a++; continue; } let b = a; while (b < gone.length && !gone[b]) b++; if (b - a < n && (a > 0 || b < gone.length) && (a === 0 || gone[a - 1]) && (b === gone.length || gone[b])) gone.fill(true, a, b); a = b; }
+  return words.filter((_, i) => !gone[i]);
+}
+
 /** segments + masks per channel → lines in time order. mode 'call': the microphone is 'me'. */
 export function buildLines({ segments, masks = {}, mode }) {
-  const pieces = [];
+  const pieces = [], sysWords = mode === 'call' ? segments.filter((s) => s.ch === 'sys').flatMap((s) => s.words) : [];
+  if (sysWords.length) segments = segments.map((s) => { if (s.ch !== 'mic') return s; const words = cutEcho(s.words, sysWords.filter(([t]) => t > s.from - 2 && t < s.to + 2)); return words.length === s.words.length ? s : { ...s, words, from: words[0]?.[0] ?? s.from }; });
   for (const s of [...segments].sort((a, b) => a.from - b.from)) {
     if (!s.words.length) continue;
     const m = masks[s.ch], fixed = mode === 'call' && s.ch === 'mic' ? 'me' : null, who = !fixed && m?.length ? assign(s.words, m) : null;

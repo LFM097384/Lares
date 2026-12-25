@@ -50,14 +50,14 @@ export function nameHints(lines) {
 
 /** A name that survives the transcript format: no colons, brackets or line breaks. */
 export const cleanName = (s) => String(s || '').replace(/[:：[\]<>{}()（）"“”,，;；\r\n\t]+/g, ' ').replace(/\s+/g, ' ').replace(/[.!?。！？\s]+$/, '').trim().slice(0, 40).trim();
-/** The label each voice gets in the transcript. Unnamed voices become "Speaker 2"; two people with one name are kept apart. */
+/** The label each voice gets in the transcript. Unnamed voices become "Speaker 2". The same name typed twice means the same person. */
 export function labelsOf(lines, edits, lang = 'en') {
-  const labels = {}, used = new Set(); let n = 0;
+  const labels = {}, given = new Map(); let n = 0;
   for (const v of voicesOf(lines, edits)) {
     n++;
-    let name = cleanName(edits.names[v.id]) || (lang === 'zh' ? `说话人${n}` : `Speaker ${n}`);
-    for (let k = 2, base = name; used.has(name.toLowerCase()); k++) name = `${base} ${k}`;
-    used.add(name.toLowerCase()); labels[v.id] = name;
+    const name = cleanName(edits.names[v.id]) || (lang === 'zh' ? `说话人${n}` : `Speaker ${n}`), key = name.toLowerCase();
+    if (!given.has(key)) given.set(key, name);
+    labels[v.id] = given.get(key);
   }
   return labels;
 }

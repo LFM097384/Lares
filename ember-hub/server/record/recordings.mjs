@@ -10,6 +10,8 @@ import { readAudio, RATE } from './pcm.mjs';
 import { cleanEdits, emptyEdits, labelsOf, nameHints, rootOf, toTranscript, voicesOf } from '../../web/voices.js';
 
 export const CHANNELS = { call: ['mic', 'sys'], room: ['mic'] };
+// how much a channel may be amplified: a table microphone a lot, my own microphone in a call little (otherwise the leak from headphones becomes speech)
+const CAP = { room: { mic: 40 }, call: { mic: 5, sys: 20 } };
 const STEP = 12 * RATE, VOICE_STEP = 30 * RATE, LOW_DISK = 400 * 1024 * 1024;
 const err = (status, code, extra) => Object.assign(new Error(code), { status, code, extra });
 
@@ -122,14 +124,14 @@ export class Recordings {
         while (r.words.at[ch] < end && (last || end - r.words.at[ch] >= STEP)) {
           const from = r.words.at[ch], small = r.stuck?.at === from && r.stuck.ch === ch ? r.stuck.n : 0, to = Math.min(end, from + (small ? 15 : 60) * RATE), final = last && to === end;
           let heard;
-          try { heard = await this.engine.listen({ file, channels: r.channels.length, ch: i, from, to, final }); }
+          try { heard = await this.engine.listen({ file, channels: r.channels.length, ch: i, from, to, final, loud: r.words.loud?.[ch] || 0, cap: CAP[r.meta.mode][ch] }); }
           catch (e) {
             if (e.start || r.gone || this.closed) throw e;
             // the same place again: smaller pieces first; if even those bring the engine down, leave this bit out rather than lose the meeting
             r.stuck = { ch, at: from, n: small + 1 }; if (small < 2) throw e;
             heard = { segments: [], next: to }; r.meta.skipped = (r.meta.skipped || 0) + (to - from) / RATE; this.#saveMeta(r); this.log(`recording ${id}: ${(to - from) / RATE} s left out`);
           }
-          const { segments, next } = heard;
+          const { segments, next } = heard; if (heard.loud) (r.words.loud ||= {})[ch] = heard.loud;
           if (r.gone || this.closed) return;
           for (const s of segments) r.words.segments.push({ ch, ...s });
           r.fails = 0; moved = moved || next > from; r.words.at[ch] = final ? end : Math.max(from, next);
@@ -140,7 +142,7 @@ export class Recordings {
       for (const ch of this.#told(r)) {
         const done = r.masks[ch].length * 160;
         if (r.whole?.[ch] || !(last || end - done >= VOICE_STEP + 4 * RATE)) continue;
-        const { from, masks } = await this.engine.voices({ rec: id, file, channels: r.channels.length, ch: r.channels.indexOf(ch), to: end, final: last });
+        const { from, masks } = await this.engine.voices({ rec: id, file, channels: r.channels.length, ch: r.channels.indexOf(ch), to: end, final: last, loud: r.words.loud?.[ch] || 0, cap: CAP[r.meta.mode][ch] });
         if (r.gone || this.closed) return;
         r.masks[ch] = Buffer.concat([r.masks[ch].subarray(0, from), masks]); if (last) (r.whole ||= {})[ch] = true;
         this.fs.writeFileSync(this.#p(id, `who.${ch}`), r.masks[ch]);

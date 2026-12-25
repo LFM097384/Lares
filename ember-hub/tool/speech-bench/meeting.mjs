@@ -3,6 +3,8 @@
 //   node ember-hub/tool/speech-bench/meeting.mjs --speech <dir with the models> [--only R8009_M8018] [--minutes 20] [--out dir]
 // line error  = share of transcript lines whose voice is not the person who says most of the words in it
 // word error  = share of reference words that ended up under the wrong person (after the best one-to-one matching of voices and people)
+// said error  = the same question answered by content: of the lines with at least four words, the share whose words match somebody else's better
+//               (Chinese references give times per utterance only, so counting words by the clock blames the wrong person when people overlap)
 // text error  = reference and recognised words of the whole meeting, both in time order; people talking at once count against it
 import path from 'node:path';
 import os from 'node:os';
@@ -14,6 +16,7 @@ import { AUDIO, AMI, DATA } from './sets.mjs';
 import { Recordings } from '../../server/record/recordings.mjs';
 import { makeEngine } from '../../server/record/engine.mjs';
 import { voicesOf } from '../../web/voices.js';
+import { likeness } from '../../server/record/lines.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
 const far = path.join(AUDIO, 'Eval_Ali', 'Eval_Ali_far'), near = path.join(AUDIO, 'Eval_Ali', 'Eval_Ali_near', 'audio_dir');
@@ -47,6 +50,17 @@ export function scoreLines(lines, words) {
   return { people: people.length, voices: voicesOf(lines).filter((v) => v.seconds > 5).length, lines: scored, lineError: +(100 * bad / scored).toFixed(1), wordError: +(100 * wrong / covered).toFixed(1), who };
 }
 
+/** Share of lines (four words or more) whose text is closer to what another person said around that moment than to the person it was given to. */
+export function saidError(lines, words, who) {
+  const people = [...new Set(words.map((w) => w.who))]; let n = 0, bad = 0;
+  for (const l of lines) {
+    const t = R.tokens(l.text); if (t.length < 4) continue;
+    const near = words.filter((w) => w.to > l.from - 1.5 && w.from < l.to + 1.5), like = Object.fromEntries(people.map((p) => [p, likeness(t.join(''), near.filter((w) => w.who === p).map((w) => w.text).join(''))])), best = Math.max(...Object.values(like));
+    if (best < 0.35) continue; n++; if ((like[who[l.voice]] || 0) < best - 0.05) bad++;
+  }
+  return { lines: n, error: +(100 * bad / n).toFixed(1) };
+}
+
 export async function runMeeting(m, { speech, minutes = Infinity, threads }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'hub-meeting-')), engine = makeEngine({ dir: speech, ...(threads ? { threads } : {}), log: (s) => console.error(s) });
   if (engine.status().state !== 'ready') throw new Error('the models are not in ' + speech);
@@ -71,7 +85,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const r = await runMeeting(m, { speech: arg('speech', path.join(DATA, 'hub-record-bench', 'speech')), minutes }), ref = m.ref().filter((u) => u.from < r.audio), words = spreadWords(ref), s = scoreLines(r.lines, words);
     const a = R.count(R.tokens(words.map((w) => w.text).join(' ')), R.tokens(r.lines.map((l) => l.text).join(' ')));
     writeFileSync(path.join(out, `${m.id}.${m.kind}.json`), JSON.stringify({ ...m, ...r, score: s }, null, 1));
-    console.log(`${m.id} ${m.kind.padEnd(5)} ${m.lang} ${(r.audio / 60).toFixed(0)} min  people ${s.people} voices ${s.voices}  line error ${s.lineError}% of ${s.lines}  word-speaker error ${s.wordError}%  text error ${(100 * a.errors / a.n).toFixed(1)}% (del ${(100 * a.del / a.n).toFixed(1)})  ${r.seconds.toFixed(0)} s = ${(r.seconds / r.audio).toFixed(3)}×  workers ${r.rss} MB`);
+    console.log(`${m.id} ${m.kind.padEnd(5)} ${m.lang} ${(r.audio / 60).toFixed(0)} min  people ${s.people} voices ${s.voices}  line error ${s.lineError}% of ${s.lines}  said error ${saidError(r.lines, words, s.who).error}%  word-speaker error ${s.wordError}%  text error ${(100 * a.errors / a.n).toFixed(1)}% (del ${(100 * a.del / a.n).toFixed(1)})  ${r.seconds.toFixed(0)} s = ${(r.seconds / r.audio).toFixed(3)}×  workers ${r.rss} MB`);
   }
   process.exit(0);
 }
