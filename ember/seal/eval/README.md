@@ -107,7 +107,7 @@ Remaining on the development set, all TS3005d: the questionnaire scale is given 
 
 ### Privacy on real meetings
 
-No participant's name in public in any run. The baseline published first names of absent people in all four development meetings (often flagged, never masked); the final version none in the held-out runs. "A computer science professor", "a contact at the University of Washington" stay and may be enough for insiders.
+No participant's name in public in any run. The baseline published names of absent people in three of the four development meetings (often flagged, never masked); the final version none in the held-out runs. "A computer science professor", "a contact at the University of Washington" stay and may be enough for insiders.
 
 ### A second model as checker
 
