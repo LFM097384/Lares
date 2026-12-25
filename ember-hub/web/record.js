@@ -66,8 +66,7 @@ export function startPanel({ go }) {
       h('div', { class: 'modes', role: 'radiogroup', 'aria-labelledby': 'rec-h' }, modes.map(([m, ok]) => h('label', { class: 'mode' }, h('input', { type: 'radio', name: 'recmode', value: m, checked: m === mode, disabled: !ok, onchange: () => { mode = m; pick(); } }), h('span', {}, h('b', {}, t(m === 'call' ? 'rec.modeCall' : 'rec.modeRoom')), h('small', {}, t(m === 'call' ? 'rec.modeCallNote' : 'rec.modeRoomNote')))))),
       can.screen ? how : h('p', { class: 'small muted' }, t('rec.noScreen')),
       h('div', { class: 'sunk tell' }, h('h3', {}, t('rec.tellH')), h('p', {}, t('rec.tell')), h('blockquote', { id: 'rec-sentence' }, t('rec.sentence')), h('button', { class: 'btn sm', type: 'button', id: 'rec-copy', onclick: () => copy(t('rec.sentence'), t('rec.copied')) }, t('rec.copy')))],
-    modelStrip(),
-    usable ? [h('div', { class: 'row' }, btn), err, can.screen ? phones : null, h('p', { class: 'small muted' }, t('rec.truth'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore')))] : null);
+    usable ? [h('div', { class: 'row' }, btn), err, modelStrip(), can.screen ? phones : null, h('p', { class: 'small muted' }, t('rec.truth'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore')))] : null);
 }
 
 // ---------- the library's list, and the pill in the header ----------

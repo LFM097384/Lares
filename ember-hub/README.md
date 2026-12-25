@@ -17,7 +17,7 @@
 
 ## 启动
 
-以下命令都在仓库根目录（`git clone` 出来的那个目录）的 PowerShell 里运行。只需要 Node 22+（推荐 24），不用 `npm install`。
+以下命令都在仓库根目录（`git clone` 出来的那个目录）的 PowerShell 里运行。只需要 Node 22+（推荐 24），不用 `npm install`。录音功能第一次用时会自己下载识别模型（约 377 MB，见「录音」）。
 
 **1. （可选）放 DeepSeek key。** 新建 `.data/ember-hub/deepseek.env`（`.data/` 不进 git）：
 
@@ -37,7 +37,7 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 
 `demo.mjs --start` 处理一场会（真 DeepSeek 约 20–40 秒）、直接发布（跳过「过目」，只为演示），打印每个角色一条链接：组织者（`/demo/ana` 登录）、两位发言人和一位没发言的人（个人链接）、外人（公开链接），然后在同一个窗口里起服务；Ctrl+C 停止。加 `--zh` 用中文周会。每运行一次就多一场演示会议。不带 `--start` 只灌数据，之后用 `$env:EMBER_HUB_DEMO='1'; node ember-hub/index.mjs` 启动。详见 [DEMO.md](DEMO.md)。
 
-其它环境变量：`EMBER_HUB_PORT`（缺省 4180）、`EMBER_HUB_DATA`（缺省 `.data/ember-hub`，key 文件也从这里读）、`EMBER_HUB_DEMO=1`（允许「以演示用户登录」）、`EMBER_HUB_FLOW=legacy`（新会议走以前的「认领座位」流程；缺省是审阅 + 个人链接）、`EMBER_HUB_NO_OPEN=1`（不自动开浏览器）。
+其它环境变量：`EMBER_HUB_PORT`（缺省 4180）、`EMBER_HUB_DATA`（缺省 `.data/ember-hub`，key 文件也从这里读）、`EMBER_HUB_DEMO=1`（允许「以演示用户登录」）、`EMBER_HUB_FLOW=legacy`（新会议走以前的「认领座位」流程；缺省是审阅 + 个人链接）、`EMBER_HUB_NO_OPEN=1`（不自动开浏览器）、`EMBER_HUB_SPEECH`（识别模型放在哪，缺省 `<数据目录>/speech`）。
 
 测试：`node --test ember-hub/`（解析器、API 与登录、发布与个人链接、旧的认领流程、Playwright 端到端；新流程的浏览器测试在 `test/links.test.mjs`）。真 DeepSeek 的端到端：`$env:EMBER_HUB_E2E_REAL='1'; node --test ember-hub/test/e2e.test.mjs`。截图写到 `.data/ember-hub/shots/`。
 
@@ -45,7 +45,7 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 
 **组织者**
 
-1. **导入。** 拖入文件，或者把文字粘贴进来：Zoom、Teams、Google Meet、Otter、腾讯会议、飞书妙记等导出的 .docx / .txt / .srt / .vtt 都可以（见下面「能导入哪些文字记录」）。文件在浏览器里读。只有「说话人 1 / 2 / 3」的，会列出每个人说过的几句话，让你填上名字；认不出谁在说话的，会说明读到了什么、怎么改，不会当成一个人说的。填标题，选哪一位是你。浏览器在这时悄悄做一把钥匙（两对密钥，X25519 加解密、Ed25519 签名，存在 IndexedDB），不问名字。
+1. **录音，或者导入。** 没有文字记录的话，在「新会议」点「开始录音」，见下面「录音」。已经有的话，拖入文件，或者把文字粘贴进来：Zoom、Teams、Google Meet、Otter、腾讯会议、飞书妙记等导出的 .docx / .txt / .srt / .vtt 都可以（见下面「能导入哪些文字记录」）。文件在浏览器里读。只有「说话人 1 / 2 / 3」的，会列出每个人说过的几句话，让你填上名字；认不出谁在说话的，会说明读到了什么、怎么改，不会当成一个人说的。填标题，选哪一位是你。浏览器在这时悄悄做一把钥匙（两对密钥，X25519 加解密、Ed25519 签名，存在 IndexedDB），不问名字。
 2. **等半分钟左右。** 进度条的六步对应真实的模型调用：换代号、写第一稿、逐句对照、找会内的话、再核一遍、加密保存。
 3. **过目（`/m/<id>`）。** 版面就是大家会读到的那一页，封着的地方对你可见并带火漆。点一条，旁边是它依据的原话；可以改文字、封起一段（鼠标拖选、触屏选字，或键盘 Shift + 方向键）、公开、整条封起、删掉、改议题名、改标题，每一步都能撤销。「外人会读到的」随时能看。没发布的改动加密后存在服务器上，刷新、换设备（用备份的钥匙）都在。
 4. **发给大家（`/m/<id>/share`）。** 改名字、加上没发言的人、去掉不发的人，然后发布。每人一条链接，可以复制成一条写好的消息（用会议的语言）。公开链接另放一处。没有「复制全部」：一次贴出所有人的链接正是最容易出的错。
@@ -62,6 +62,62 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 **问答。** 把你能打开的所有纪要（自己的会、收下的链接、公开链接）作为上下文交给 DeepSeek，流式回答并标出来源。
 
 **旧会议**照常能打开；组织者在会议页可以选择改用个人链接，不改也行。
+
+## 录音
+
+开会时点一下开始，开完点一下结束，写上名字，后面和导入一样。**声音只在这台电脑上，也在这台电脑上认成文字。**
+
+1. **选「线上会议」或「面对面开会」。** 线上会议录两个声道：麦克风是「你」，电脑放出来的声音是别人。面对面只录麦克风。
+2. **告诉大家。** 页面上有一句可以复制到聊天里的话。
+3. **开始。** 线上会议时浏览器会问共享什么：选「整个屏幕」，打开底下的「同时分享系统音频」。没打开的话不会开始，会告诉你怎么改。画面立刻丢掉，不保存。
+4. **录着。** 时间、两个声道的音量、刚刚听到的话都看得见；可以暂停。一个声道一直没声音、麦克风断开、共享停了、磁盘满了、Ember Hub 没回应、电脑睡过，都会说出来。
+5. **开完了。** 大部分文字在开会时已经认好。每个声音给两三段可以点开听的话，写上名字；两个声音是同一个人就合并，认错的几段勾出来给别人。会上自报过名字（「我叫……」）的会提示。
+6. **写纪要。** 点下去，录音、认出的文字、写了一半的名字，整个文件夹立刻删除，文字进入平常的流程。
+
+**会丢什么。** 声音每秒写一次盘（写完并落盘才算数），同时先放在浏览器自己的数据库里，写好了才拿掉。所以刷新页面、关掉标签页、重启 Ember Hub、断电，最多丢最后一秒左右；回来以后可以「接着录」或「写纪要」。电脑睡着的那一段录不到，会标出来。
+
+**声音在哪。** `<数据目录>/recordings/<id>/`：`audio.pcm`（没有加密的原始声音，一小时约 115 MB，线上会议 230 MB）、`words.json`、`who.*`、`edits.json`、`rec.json`。确认名字、或者点「现在就删除」，整个文件夹就没有了。这是普通的文件删除，不是安全擦除。**没有处理完的录音会一直留着**，书架最上面会列出来。
+
+**用的东西**（第一次用时下载，逐个核对 SHA-256 / SHA-512，断了能接着下；每个文件都有两个来源，先答应的先用，中国大陆可以走 hf-mirror.com 和 npmmirror.com；会用 Windows 的系统代理）：
+
+| 做什么 | 模型 | 许可证 | 大小 |
+|---|---|---|---|
+| 认字（中、英、混着说） | [X-ASR-zh-en](https://huggingface.co/GilgameshWind/X-ASR-zh-en)，sherpa-onnx 的 int8 离线版 | Apache-2.0 | 176 MB |
+| 分清谁在说（最多 8 个声音） | [NVIDIA Nemotron-3-Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)，[ONNX int8 版](https://huggingface.co/joosthel/Nemotron-3-Diarization-ONNX) | OpenMDW-1.1 | 104 MB |
+| 找出有人说话的地方 | [Silero VAD](https://github.com/snakers4/silero-vad) | MIT | 1.8 MB |
+| 运行 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.4、[ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.24.3 | Apache-2.0、MIT | 95 MB |
+
+**认得多准。** 都是真实会议的录音和公开的参考文本，不是合成的声音（测量程序在 [tool/speech-bench](tool/speech-bench/)，2026-12-25，本机 Ryzen 9 8945HX、只用 CPU）。错误率：中文按字，英文按词，中英混说按字和词；不算标点、语气词和数字的写法。
+
+| 只有一个人在说的句子 | 英文 近 / 远 | 中文 近 / 远 | 中英混说 | 用时 ÷ 录音时长 |
+|---|---|---|---|---|
+| **X-ASR（采用）** | **11.0% / 19.3%** | **4.2% / 9.3%** | **10.7%** | **0.019** |
+| SenseVoice small | 12.0% / 23.6% | 4.9% / 9.9% | 14.2% | 0.027 |
+| SenseVoice（Fun-ASR-Nano） | 17.8% / 28.2% | 6.3% / 11.7% | 13.3% | 0.031 |
+| Paraformer（2025-10，四川话版） | 不能用 | 6.3% / 15.3% | 49.6% | 0.023 |
+| Parakeet TDT 0.6B v3（只会欧洲语言） | 9.0% / 14.9% | 不能用 | 不能用 | 0.077 |
+| FireRedASR2 CTC | 27.1% / 38.2% | 4.6% / 8.2% | 17.6% | 0.31 |
+| Whisper large-v3-turbo（只测了 14–16 句） | 20.1% / 30.7% | 10.2% / 21.2% | 23.2% | 0.49 |
+
+近 = 头戴麦克风，远 = 桌上的麦克风。英文 AMI（39 句），中文 AliMeeting（109–133 句，Parakeet 和 FireRed 各 60 句），混说 ASCEND（120–150 句，Parakeet 和 FireRed 各 60 句）。前六行里除 X-ASR 和 SenseVoice small 以外，用时是在电脑同时忙别的事时量的，只能看个大概。
+
+整场会议（13 场，每场近、远各一次，共 26 次，17 到 88 分钟，2–5 人）经过和产品完全相同的程序：
+
+| | 近 | 远 |
+|---|---|---|
+| 整场文字错误，英文 / 中文（几个人同时说话漏掉的也算） | 21% / 22% | 28% / 26% |
+| 四个字词以上的句子，记到了别人名下：2 人 | 3.2% | 4.6% |
+| 3 人 | 3.4% | 4.4% |
+| 4 人（7 场，0.7%–17% 不等，抢话多的会最差） | 9.5% | 10.0% |
+| 5 人（只有 1 场） | 2.5% | 1.6% |
+
+整场的错误里多半是漏字，主要漏在几个人同时说话的时候：一个声道一次只能认出一个人。声音的个数在 26 次里有 21 次和人数一致，另外 5 次多出一个只有几句话的声音。「嗯」「对」这样一两个字的插话最容易记错人。
+
+**有多快。** 一小时录音，全部重做一遍约 3 分钟；开会时边录边认，文字平时落后 3–20 秒，26 分钟的会点「开完了」以后 2 秒就能写名字。两个识别进程合计约 1.1 GB 内存、不到半个 CPU 核心，优先级低于会议软件。Ember Hub 刚打开后第一次认字要先载入模型，几秒到二十秒。
+
+**对纪要有什么影响。** 拿一场 26 分钟、4 个人的真实会议（AliMeeting R8001_M8004，浏览器里实时录完、写名字、发布）和它的参考文本各写一份纪要：线上会议的录法（整场文字错误 30%），20 条对 21 条，查过的数字、日期和决定都在。桌上一个麦克风的录法（错误 40%），剩 15 条，金额和日期还对，但**原来的五条决定都变成了「有人提出」或「倾向」**：大概是因为拍板的那句「好，就这样定」常和别人的话叠在一起，没有认全（这一点没有逐句查证）。所以面对面的会，决定要自己核对，最好会上清楚地复述一遍。同一份文字让 DeepSeek 写两遍，选哪些事写进去本来就有出入。
+
+**用不了的时候。** 目前只有 64 位 Windows（Intel / AMD）能在本机认字，其它系统还可以导入文字记录。录电脑里的声音要 Chrome 或 Edge（Firefox 和 Safari 不提供）；浏览器只允许在 localhost 或 https 上录音。线上会议里，坐在你旁边、共用你麦克风的人都会算成「你」。超过 8 个人时有些人会混在一起。
 
 ## 能导入哪些文字记录
 
@@ -113,6 +169,8 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 - *账号显示名*明文存在 `users.json` 里，和会议里的发言人标签没有关联；但如果组织者用真名注册，会议记录里的 `ownerId` 能对应到他。
 
 **旧流程（legacy）** 没有这些保护：发言人标签、谁认领了哪个座位、敏感片段原文和每条的说话人，都以明文留在服务器上。
+
+**录音。** 声音不经过任何网络服务：浏览器发给本机的 Ember Hub，本机的程序认字。磁盘上有没加密的声音和文字，直到你确认名字或删除为止；能读你这台电脑的磁盘的人，在这段时间里能听到。联网只用来下载模型，下载时对方只知道你在下载什么。模型文件由固定的校验值核对，内容不对就不用。认字的程序是单独的进程，不写任何文件。放在公网上的 Ember Hub 不提供录音。
 
 **DeepSeek。**
 - *处理转写时*，会收到**整场会议的发言内容**，包括私事和未发表的数字；发言人姓名换成代号（`[Speaker 2]`、`S1`），同一个代号从头到尾指同一个人，所以它知道「同一个人说了哪些话」。会议标题不发送，邮箱地址会去掉。发给模型的每条用户消息都先经过一道姓名过滤（`ember/seal/from-transcript.mjs` 的 `nameFilter`）。
@@ -168,15 +226,19 @@ ember-hub/
   index.mjs              启动入口
   server/app.mjs         HTTP：JSON API + 静态文件 + SSE 进度
   (ember/seal/transcript.mjs  转写解析，hub 直接引用)
+  server/record/         录音：recordings.mjs（存盘、恢复、删除）、engine.mjs + worker.mjs（两个识别进程）、diarizer.mjs（分清谁在说）、
+                         lines.mjs（拼成一句一句）、models.mjs（下载和核对模型）
   server/llm.mjs         DeepSeek（凭据文件、流式问答）与 mock
   server/public.mjs      公开模式：邀请码、限额、花费上限、响应头
   server/store.mjs       .data/ember-hub/ 下的 JSON 文件
   (ember/seal/review.mjs  审阅：buildReview / applyReview；link.mjs 个人链接；box.mjs 加密给组织者的草稿)
   server/seal-adapter.mjs  ember/seal 的唯一入口
   web/                   单页应用（原生 JS/CSS）：app.js（路由和其余页面）、review.js（过目）、share.js（发给大家）、
-                         personal.js（个人链接页）、import.js / filetext.js / zip.js（读文件、填名字）、export.js / docx.js / clip.js（带走）、
+                         personal.js（个人链接页）、record.js + recorder.js + record-worklet.js（录音的页面、采集）、voices.js（名字、合并、拆分，和服务器共用）、record-strings.js、
+                         import.js / filetext.js / zip.js（读文件、填名字）、export.js / docx.js / clip.js（带走）、
                          inapp.js（聊天软件里）、boot.js（最先运行：打不开时说明原因）、reach-strings.js（这几页的文字）、draft.js（草稿与加密笔记）、reading.js（读纪要的一页）、core.js、i18n.js（全部文字）、keystore.js
   tool/demo.mjs          演示数据
+  tool/speech-bench/     识别和分人的测量（公开语料、参考文本），不随产品运行
   test/                  node:test 单元测试 + Playwright 端到端
 ```
 
@@ -209,5 +271,13 @@ ember-hub/
 | GET/POST | `/api/claim/:token` | 认领链接的预览 / 认领 |
 | GET/POST | `/api/seat/:token` | 统一认领页：列出座位 / `{label}` 或 `{attendee:true}` |
 | GET | `/api/public/:token` | 公开分享（不需要登录） |
+| GET/POST/DELETE | `/api/speech` | 识别模型的状态 / 开始下载 / 停下（GET 不需要登录） |
+| GET/POST | `/api/recordings` | 我没处理完的录音 / 新建 `{mode: call\|room}`，返回写入令牌 `writer` |
+| GET/DELETE | `/api/recordings/:id` | 状态、进度、刚听到的几句 / 立刻删除全部 |
+| POST/DELETE | `/api/recordings/:id/audio?at=&w=` | 追加声音（16 kHz、16 位、声道交错；`at` 是起始采样，重发没关系，有空缺回 409 `gap` 和文件长度）/ 只删声音 |
+| POST | `/api/recordings/:id/{resume,pause,finish,retry}` | 换一个标签页接着录（旧的令牌失效）/ 暂停 / 结束 / 再认一次 |
+| GET/PUT | `/api/recordings/:id/{naming,edits}` | 每一句、每个声音、名字提示 / 存下写了一半的名字 |
+| GET | `/api/recordings/:id/clip?ch=&from=&to=` | 一小段声音（WAV），听声音认人 |
+| POST | `/api/recordings/:id/confirm` | `{title, date, lang, me, edits}` → 建会、删录音，返回会议和 `audioDeleted` |
 | POST | `/api/ask` | `{question, context:[{meetingId,title,date,text}]}` → SSE 流式答案 + 引用 |
 | GET | `/api/demo/identities`、`/api/demo/identity/:slug` | 只在 `EMBER_HUB_DEMO=1` 时存在 |

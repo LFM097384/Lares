@@ -17,6 +17,8 @@ export const MODELS = {
   'sense-voice-nano': ['sense-voice-funasr-nano-int8-2025-12-17', (d) => ({ senseVoice: { model: d('model.int8.onnx'), useInverseTextNormalization: 1, language: 'auto' }, tokens: d('tokens.txt') })],
   paraformer: ['paraformer-zh-int8-2025-10-07', (d) => ({ paraformer: { model: d('model.int8.onnx') }, tokens: d('tokens.txt') })],
   'x-asr': ['x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03', (d) => ({ transducer: { encoder: d('encoder-epoch-99-avg-1.int8.onnx'), decoder: d('decoder-epoch-99-avg-1.onnx'), joiner: d('joiner-epoch-99-avg-1.int8.onnx') }, tokens: d('tokens.txt') })],
+  // the files the hub downloads (Hugging Face; same model, exported again)
+  'x-asr-hub': ['../../speech/asr', (d) => ({ transducer: { encoder: d('encoder.onnx'), decoder: d('decoder.onnx'), joiner: d('joiner.onnx') }, tokens: d('tokens.txt') })],
   'firered2-ctc': ['fire-red-asr2-ctc-zh_en-int8-2026-02-25', (d) => ({ fireRedAsrCtc: { model: d('model.int8.onnx') }, tokens: d('tokens.txt') })],
   firered2: ['fire-red-asr2-zh_en-int8-2026-02-26', (d) => ({ fireRedAsr: { encoder: d('encoder.int8.onnx'), decoder: d('decoder.int8.onnx') }, tokens: d('tokens.txt') })],
   'funasr-nano': ['funasr-nano-int8-2025-12-30', (d) => ({ funasrNano: { encoderAdaptor: d('encoder_adaptor.int8.onnx'), llm: d('llm.int8.onnx'), embedding: d('embedding.int8.onnx'), tokenizer: d('Qwen3-0.6B') }, tokens: '' })],
@@ -25,7 +27,7 @@ export const MODELS = {
   'cohere-nano': ['cohere-transcribe-2.0-nano-int8', (d, lang) => ({ cohereTranscribe: { encoder: d('cohere-encoder.int8.onnx'), decoder: d('cohere-decoder.int8.onnx'), language: lang, usePunct: 1, useItn: 1 }, tokens: d('tokens.txt') })],
   'whisper-turbo': ['whisper-turbo', (d, lang) => ({ whisper: { encoder: d('turbo-encoder.int8.onnx'), decoder: d('turbo-decoder.int8.onnx'), language: lang, task: 'transcribe', tailPaddings: -1 }, tokens: d('turbo-tokens.txt') })],
 };
-const dirOf = (k) => path.join(BENCH, 'models', `sherpa-onnx-${MODELS[k][0]}`);
+const dirOf = (k) => (MODELS[k][0].startsWith('..') ? path.join(BENCH, 'speech', 'asr') : path.join(BENCH, 'models', `sherpa-onnx-${MODELS[k][0]}`));
 export const ready = (k) => existsSync(path.join(dirOf(k), '.ok'));
 export function recognizer(k, lang = '', n = threads) {
   const so = createRequire(path.join(BENCH, 'engine', 'x.js'))('sherpa-onnx-node'), dir = dirOf(k);
