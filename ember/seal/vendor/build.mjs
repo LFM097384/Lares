@@ -26,4 +26,4 @@ try {
   const text = r.outputFiles[0].text, sum = createHash('sha256').update(text).digest('hex');
   if (process.argv.includes('--write')) { writeFileSync(OUT, text); writeFileSync(SUM, `${sum}  noble-curves-25519.mjs\n`); console.log(`written: ${text.length} bytes, sha256 ${sum}`); }
   else { const ok = text === readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n') && readFileSync(SUM, 'utf8').startsWith(sum); console.log(ok ? 'same as the committed file' : 'DIFFERENT from the committed file'); process.exitCode = ok ? 0 : 1; }
-} finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+} finally { try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { console.warn(`could not delete ${dir}`); } } // on Windows esbuild.exe can stay locked for a while

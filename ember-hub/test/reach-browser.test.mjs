@@ -25,6 +25,8 @@ async function open(browser, { lang = 'en', off = false, init, ...opts } = {}) {
 }
 /** What the clipboard holds, as a program that reads it would see it. */
 const clipboard = (p) => p.evaluate(async () => { const [i] = await navigator.clipboard.read(), get = async (t) => (i.types.includes(t) ? (await i.getType(t)).text() : null); return { html: await get('text/html'), text: await get('text/plain') }; });
+/** Presses a copy button, waits until the page says that it is done, and reads the clipboard. */
+const taken = async (p, button) => { await p.evaluate(() => document.getElementById('live')?.replaceChildren()); await p.click(button); await p.waitForSelector('.toast'); return clipboard(p); };
 const SECRET = /surgery/;
 
 test('a personal link opens without native X25519 and Ed25519, and only then loads the fallback', { skip, timeout: 120_000 }, async () => {
@@ -59,10 +61,10 @@ test('where the page cannot work, it says why: plain http, a browser too old, st
   try {
     const far = s.link.replace('127.0.0.1', 'hub.example');
     for (const lang of ['zh', 'en']) {
-      const { c, p, errors } = await open(browser, { locale: lang === 'zh' ? 'zh-CN' : 'en-GB', viewport: { width: 390, height: 700 } });
+      const { c, p, errors } = await open(browser, { lang, locale: lang === 'zh' ? 'zh-CN' : 'en-GB', viewport: { width: 390, height: 700 } });
       await c.route('http://hub.example:*/**', async (r) => { const x = await fetch(r.request().url().replace('hub.example', '127.0.0.1')); return r.fulfill({ status: x.status, contentType: x.headers.get('content-type'), body: Buffer.from(await x.arrayBuffer()) }); });
       await p.goto(far); await p.waitForSelector('#v-insecure');
-      assert.match(await p.textContent('#view'), lang === 'zh' ? /https:\/\// : /starts with http:\/\//);
+      assert.match(await p.textContent('#view'), lang === 'zh' ? /这个地址不安全/ : /This address is not secure/);
       assert.match(p.url(), /#k=/, 'the key is still there to be copied');
       await shot(p, `insecure-${lang}`); assert.deepEqual(errors, []); await c.close();
     }
@@ -91,7 +93,7 @@ test('inside a chat app: a cut link is explained, the whole message can be paste
     await p.fill('#paste-link', `Ada 你好，这是 12 月 8 日「Library board」的纪要： ${s.link} 谁拿到这条链接都能打开。`); await p.click('#paste-go');
     await p.waitForSelector('#minutes mark.open'); await p.waitForTimeout(900);
     assert.match(await p.textContent('#in-app'), /你正在微信里看/); await shot(p, 'wechat-open');
-    await p.click('#ia-copy'); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), s.link);
+    await p.click('#ia-copy'); await p.waitForSelector('.toast'); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), s.link);
     const dl = p.waitForEvent('download'); await p.click('#dl-docx'); await dl; await p.waitForSelector('.toast:has-text("常常存不了文件")');
     assert.deepEqual(errors, []); await c.close();
   } finally { await browser.close(); await s.close(); }
@@ -105,7 +107,7 @@ test('copy and Word: public unless chosen, and the room version always says what
     const word = async () => { const d = p.waitForEvent('download'); await p.click('#dl-docx'); const f = await d, z = openZip(new Uint8Array(readFileSync(await f.path()))); const read = async (n) => new TextDecoder().decode(await z.read(n)); return { name: f.suggestedFilename(), body: await read('word/document.xml'), foot: await read('word/footer1.xml') }; };
     // as it opens: public
     assert.equal(await p.isChecked('#tk-pick [value=public]'), true);
-    await p.click('#copy-minutes'); let b = await clipboard(p);
+    let b = await taken(p, '#copy-minutes');
     for (const x of [b.html, b.text]) { assert.doesNotMatch(x, SECRET); assert.match(x, /Public version: sealed passages are left out/); assert.match(x, /library stays open on Sundays/); }
     assert.match(b.html, /<h1>Library board<\/h1>[\s\S]*<h2>[\s\S]*<ul><li><strong>/); assert.doesNotMatch(b.text, /[#*]{2}|\*\*|<|You said this/);
     let w = await word(); assert.equal(w.name, 'Library board (public).docx'); assert.doesNotMatch(w.body, SECRET); assert.match(w.body, /NoticePublic/);
@@ -113,11 +115,11 @@ test('copy and Word: public unless chosen, and the room version always says what
     // chosen: the room version
     await p.check('#tk-pick [value=room]');
     assert.match(await p.textContent('#tk-warn'), /only in the room/); assert.match(await p.textContent('#copy-minutes'), /room-only/i); await shot(p, 'take-room');
-    await p.click('#copy-minutes'); b = await clipboard(p);
+    b = await taken(p, '#copy-minutes');
     for (const x of [b.html, b.text]) { assert.match(x, SECRET); assert.ok(x.indexOf('Contains things said in the room') < x.search(SECRET), 'the notice comes first'); assert.doesNotMatch(x, /You said this|spoke on this/); }
     w = await word(); assert.equal(w.name, 'Library board (room only).docx'); assert.match(w.body, SECRET); assert.match(w.body, /NoticeRoom[\s\S]*Contains things said in the room/); assert.match(w.foot, /Do not pass on/);
     // to-dos alone: the invoice is public, so this list needs no warning even here
-    if (await p.isVisible('#copy-todos')) { await p.click('#copy-todos'); b = await clipboard(p); assert.match(b.text, /^Library board · to-dos[\s\S]*☐ /); assert.doesNotMatch(b.text, SECRET); }
+    if (await p.isVisible('#copy-todos')) { b = await taken(p, '#copy-todos'); assert.match(b.text, /^Library board · to-dos[\s\S]*☐ /); assert.doesNotMatch(b.text, SECRET); }
     await p.reload(); await p.waitForSelector('#take'); assert.equal(await p.isChecked('#tk-pick [value=public]'), true, 'the choice is not remembered');
     assert.deepEqual(errors, []); await c.close();
 
