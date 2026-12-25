@@ -446,6 +446,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     source.v = 2;
     source.salt = b64u(randomBytes(16)); // makes the stored digest of a source useless for guessing its content
     source.checked = !!chk;
+    source.method = written ? 'evidence' : 'gate'; // how the sentences were made (gate: no model, or the writer failed)
     source.lines = clean.map(({ speaker, text }) => ({ speaker, text }));
     source.privateNames = partList;
     const said = clean.map((l) => l.text).join('\n');

@@ -209,6 +209,8 @@ const NEG = /\b(?:not|no|never|none|without|cannot|neither|nor)\b|n['’]t\b|不
 const DECIDED = /\b(?:decision|decid\w+|agree[ds]?|agreement|let['’]?s|approved?|settled|we (?:will|['’]ll|run|go)|we['’]ll|stays?|make that)\b|决定|同意|定了|就这么|那就/i;
 const TASK = /\b(?:will|['’]?ll|can you|could you|please|need(?:s)? to|by (?:mon|tues|wednes|thurs|fri|satur|sun)day|by \w+ \d+|due|owns?|send|have to|going to)\b|['’]ll\b|请|负责|之前|前交|要/i;
 const NOT_A_NAME = new Set('january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday english chinese room-only ember decision'.split(' '));
+// 小周, 老王: how colleagues are called in Chinese; not a speaker label, so the masking does not know them
+const NICK_ZH = /(?<![\u4e00-\u9fff大中从])[小老][王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范石廖贾夏韦付方邹熊孟秦邱侯江尹薛闫段雷](?![\u4e00-\u9fff]{0,1}(?:期|末|年|会|边|围|面|里|程|块|学))|(?<=[留请让找跟和与由给叫问是])[小老][王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范石廖贾夏韦付方邹熊孟秦邱侯江尹薛闫段雷]/gu;
 const SEVERITY = { high: 3, medium: 2, low: 1 };
 
 function scorer(source) {
@@ -254,7 +256,7 @@ export function buildReview(source) {
     // — what the outside can read —
     const names = seen(`${b.topic} \u2063 ${pub}`);
     if (names.length) flag('name-in-public', 'high', `A private name is still in the public text: ${names[0]}.`);
-    const maybe = strangers(`${b.topic}. ${pub}`);
+    const maybe = [...strangers(`${b.topic}. ${pub}`), ...new Set(`${b.topic} ${pub}`.match(NICK_ZH) || [])];
     if (maybe.length) flag('possible-name', 'medium', `Is this a private person's name? ${maybe.slice(0, 3).join(', ')}`);
     if (figureSpans(`${b.topic} ${pub}`, figs).length) flag('confidential-figure', 'high', 'A figure somebody asked to keep inside the group is public.');
     if (hasPersonalCue(`${b.topic} ${pub}`)) flag('personal-in-public', 'high', 'The public text touches on a personal, family or health matter.');
