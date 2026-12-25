@@ -37,16 +37,18 @@ test('lexicalProvenance picks the contributing speaker', () => {
 test('bridge: mock LLM through the real Ember gate → items with provenance, names, sensitive; public layer de-named', async () => {
   const lines = parseTranscript(readFileSync(DEMO, 'utf8'));
   const steps = [];
-  let aligned = 0;
+  let aligned = 0, k = -1; // k: a claim that really is the second speaker's (claim order depends on the gate's shuffle)
   const llm = createScriptedLLM((messages, opts, i) => {
     const sys = messages.find((m) => m.role === 'system')?.content || '';
     if (/You prepare sealed meeting minutes/.test(sys)) {
       aligned++;
       const user = messages.find((m) => m.role === 'user').content;
       assert.ok(!PARTS.some((p) => new RegExp(`\\b${p}\\b`).test(user)), 'alignment prompt must not carry real names');
-      const claim1 = user.split('\nCLAIMS:\n')[1].split('\n')[0].replace(/^1\. /, '');
-      // claim 1 → second speaker in order (Kofi Okafor); its first word is room-only; one omitted private matter
-      return { claims: [{ i: 1, s: ['S2'] }], spans: [{ i: 1, text: claim1.split(' ')[0] }, { i: 2, text: 'not in the claim at all' }], omitted: [{ topic: 'Family surgery', text: '[Speaker 2] will be away next week for a parent\'s surgery.', s: ['S2'] }] };
+      const claims = user.split('\nCLAIMS:\n')[1].split('\n').filter((l) => /^\d+\. /.test(l)).map((l) => l.replace(/^\d+\. /, ''));
+      k = claims.findIndex((c) => /maintenance window|error analysis|venue quote/.test(c));
+      assert.ok(k >= 0);
+      // claim k → second speaker in order (Kofi Okafor); one word of it is room-only; one omitted private matter
+      return { claims: [{ i: k + 1, s: ['S2'] }], spans: [{ i: k + 1, text: claims[k].match(/[a-z]{5,}/)[0] }, { i: k === 1 ? 1 : 2, text: 'not in the claim at all' }], omitted: [{ topic: 'Family surgery', text: '[Speaker 2] will be away next week for a parent\'s surgery.', s: ['S2'] }] };
     }
     return defaultMockHandler(messages, opts, i);
   });
@@ -54,9 +56,9 @@ test('bridge: mock LLM through the real Ember gate → items with provenance, na
   assert.deepEqual(steps, ['denaming', 'minutes', 'done']);
   assert.equal(aligned, 1);
   assert.ok(r.items.length > 5, `items ${r.items.length}`);
-  assert.deepEqual(r.items[0].provenance, ['Kofi Okafor']);
-  assert.equal(r.items[0].sensitive.at(-1).placeholderText, '[room-only 1]');
-  assert.ok(r.items[0].text.includes('[room-only 1]'));
+  assert.deepEqual(r.items[k].provenance, ['Kofi Okafor']);
+  assert.equal(r.items[k].sensitive.at(-1).placeholderText, '[room-only 1]');
+  assert.ok(r.items[k].text.includes('[room-only 1]'));
   const om = r.items.at(-1);
   assert.equal(om.text, WITHHELD);
   assert.equal(om.topic, 'Room-only'); // never the model's descriptive topic
@@ -88,7 +90,7 @@ test('bridge: mock LLM through the real Ember gate → items with provenance, na
   const blob = JSON.stringify(art);
   for (const n of SPEAKERS) assert.ok(!blob.includes(n));
   const dv = await openArtefact(art, ids['Kofi Okafor']);
-  assert.ok(dv.attributions.some((a) => a.blockId === 'b1'));
+  assert.ok(dv.attributions.some((a) => a.blockId === `b${k + 1}`));
   const ov = await openArtefact(art, outsider);
   assert.deepEqual(ov.attributions, []);
 });

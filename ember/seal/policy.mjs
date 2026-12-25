@@ -68,13 +68,13 @@ export function sealCounts(seals) {
 }
 
 /**
- * resealFor(artefactSource, newRoster, {signer, organiser?}) → Promise<Artefact>
+ * resealFor(artefactSource, newRoster, {signer, organiser?, slots?}) → Promise<Artefact>   (slots: key entries per seal, see sealArtefact)
  * Re-runs the policy over the private source (held by the hub) with the updated roster and signs a fresh artefact.
  * The old artefact stays readable by its old recipients; nothing is revoked.
  */
-export async function resealFor(source, newRoster, { signer = source?.signer, organiser } = {}) {
+export async function resealFor(source, newRoster, { signer = source?.signer, organiser, slots = null } = {}) {
   if (!source?.items) throw new Error('resealFor: source.items missing');
   const org = organiser !== undefined ? organiser : (source.organiser ?? (source.organiserKey ? newRoster?.[source.organiserKey] : null) ?? null);
   const { publicBlocks, seals } = chathamPlus({ items: source.items, roster: newRoster, organiser: org });
-  return sealArtefact({ meta: { ...source.meta, policy: POLICY }, publicBlocks, seals, signer });
+  return sealArtefact({ meta: { ...source.meta, policy: POLICY }, publicBlocks, seals, signer, slots });
 }

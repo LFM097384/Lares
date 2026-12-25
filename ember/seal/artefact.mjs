@@ -58,7 +58,12 @@ async function wrapFor(contentKey, recipient, sealId) {
   const w = new Uint8Array(await s.wrapKey('raw', contentKey, kek, 'AES-KW'));
   return { tag: b64u(tag), epk: b64u(epkRaw), w: b64u(w) };
 }
-const dummyEntry = () => ({ tag: b64u(randomBytes(8)), epk: b64u(randomBytes(32)), w: b64u(randomBytes(40)) });
+// a dummy's epk is a REAL X25519 public key: random bytes are recognisable (high bit set, or a point off the curve), which
+// would let anyone count the true recipients
+async function dummyEntry() {
+  const s = subtle(), eph = await s.generateKey({ name: 'X25519' }, true, ['deriveBits']);
+  return { tag: b64u(randomBytes(8)), epk: b64u(await s.exportKey('raw', eph.publicKey)), w: b64u(randomBytes(40)) };
+}
 
 async function sealDigest(seal) { return b64u(await sha256(utf8(canonical(seal)))); }
 
@@ -101,7 +106,7 @@ export async function sealArtefact({ meta = {}, publicBlocks = [], seals = [], s
     const rcpts = [...new Map((x.recipients || []).filter(Boolean).map((r) => { const p = publicIdentity(r); return [p.encPub.x, p]; })).values()];
     const keys = [];
     for (const r of rcpts) keys.push(await wrapFor(ck, r, id));
-    while (keys.length < nSlots) keys.push(dummyEntry());
+    while (keys.length < nSlots) keys.push(await dummyEntry());
     out.push({ id, iv: b64u(iv), ct: b64u(ct), keys: shuffle(keys) });
   }
   const signerPub = publicIdentity(signer).sigPub;

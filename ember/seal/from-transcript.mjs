@@ -19,22 +19,13 @@ import { dominantLang, selfFigures } from '../core/gate/guard.mjs';
 import { chatJSON } from '../core/gate/llm.mjs';
 import { POLICY } from './policy.mjs';
 import { confidentialFigures, figureSpans, personalSpans, hasPersonalCue } from './sensitive.mjs';
+import { TOKEN_RE, terms, overlap } from './lexical.mjs';
+import { b64u, randomBytes } from './util.mjs';
 
 export const WITHHELD = '[withheld]';
 const PUB = new Set(PUBLIC_FIGURES);
 const KIND_MAP = { fact: 'fact', idea: 'idea', decision: 'decision', todo: 'todo', question: 'idea', record: 'fact' };
-const TOKEN_RE = /\[(?:Speaker|Person) \d+\]|\[(?:发言者|人物)\d+\]/g;
 const FIGURE_RE = /\[a figure\]|\[某数值\]/g;
-const STOP = new Set('the and that this with for was were are has have had from into about will would could should their there they them then than what when which while also been being our your its not but can may might just very more most some such only over under after before because said says noted argued suggested proposed agreed asked participant participants another meeting group discussed discussion point points'.split(' '));
-
-function terms(s) {
-  const t = String(s ?? '').replace(TOKEN_RE, ' ').normalize('NFKC').toLowerCase();
-  const out = new Set();
-  for (const w of t.match(/[a-z][a-z'-]{2,}|\d+(?:\.\d+)?%?/g) || []) if (!STOP.has(w)) out.add(w.replace(/(?:ing|ed|es|s)$/, '') || w);
-  for (const r of t.match(/[\u3400-\u9fff]+/g) || []) for (let i = 0; i + 1 < r.length; i++) out.add(r.slice(i, i + 2));
-  return out;
-}
-const overlap = (a, b) => { if (!a.size) return 0; let n = 0; for (const x of a) if (b.has(x)) n++; return n / a.size; };
 
 /** Lexical alignment: speakers whose best-matching line scores ≥ max(0.2, 0.6 × best). */
 export function lexicalProvenance(text, lines) {
@@ -118,13 +109,104 @@ async function llmAlign(llm, claims, maskedLines) {
   }
   return { prov, spans, whole, omitted, fix };
 }
+
+// The draft for the organiser's privacy review gets a second, independent look: which lines support each claim, and what
+// (if anything) is wrong with it. Nothing is changed here; the answers become `evidence` and `flags` in buildReview().
+const CHECK_PROMPT = `You audit meeting minutes against the transcript they were written from. You get numbered LINES (speakers labelled S1, S2, …; names masked as tokens like [Speaker 2] / [Person 1]) and numbered CLAIMS, each with its kind in brackets. For every claim return:
+- "l": the numbers of the lines that support it (at most 4, best first; [] when no line does);
+- "ok": true when a careful reader of those lines would accept the claim AND its kind; false otherwise;
+- "issue": only when ok is false: at most 20 words saying what is wrong, naming nobody (no names, tokens or S-labels).
+Not ok: it contradicts the lines; a wrong number, date, object or subject; two people's points merged as if one view; one person's opinion or proposal given as settled or as the whole group's; a disputed or conceded point given one-sidedly, or a statement that a later line refutes or its speaker takes back (always read the lines that follow); a condition or hedge lost so that the meaning changes; [decision] for something nobody decided; [todo] for something nobody took on; text too garbled to understand.
+Do NOT object to impersonal wording, to missing speakers or to omitted detail that does not mislead: the minutes hide who spoke on purpose.
+Output only JSON, one entry per claim: {"claims":[{"i":1,"l":[12,13],"ok":true},{"i":2,"l":[7],"ok":false,"issue":"..."}]}`;
+
+async function llmCheck(llm, claims, maskedLines) {
+  const codes = new Map();
+  for (const l of maskedLines) if (!codes.has(l.speaker)) codes.set(l.speaker, `S${codes.size + 1}`);
+  const user = `LINES:\n${maskedLines.map((l, i) => `${i + 1}. ${codes.get(l.speaker)}: ${l.text}`).join('\n')}\n\nCLAIMS:\n${claims.map((c, i) => `${i + 1}. [${c.kind}] ${c.text}`).join('\n')}\n\nReturn the JSON now.`;
+  const { data } = await chatJSON(llm, [{ role: 'system', content: CHECK_PROMPT }, { role: 'user', content: user }], { temperature: 0 });
+  const out = new Map();
+  for (const r of Array.isArray(data?.claims) ? data.claims : []) {
+    const i = Number(r?.i) - 1;
+    if (!(i >= 0 && i < claims.length)) continue;
+    const l = [...new Set((Array.isArray(r?.l) ? r.l : []).map((x) => Number(String(x).replace(/^L/i, '')) - 1).filter((x) => Number.isInteger(x) && x >= 0 && x < maskedLines.length))].slice(0, 4);
+    const ok = !(r?.ok === false || r?.ok === 'false');
+    out.set(i, { lines: l, ok, issue: ok ? '' : String(r?.issue ?? '').trim().slice(0, 240) });
+  }
+  if (!out.size) throw new Error('empty check');
+  return out;
+}
+
+// Speaker names the gate's own masking leaves behind. It skips a name part that also occurs in lower case anywhere in the
+// meeting (one "kofi@lab.org" switched off the masking of every "Kofi"), and a label typed in lower case. The gate is not
+// ours to edit, so those lines are masked here, with the gate's own tokens, before it or any model sees them. A line the
+// gate masks completely is passed on as it is, except that "I'll" becomes "I will" (the gate learns "I'll" as a person's
+// name and masks it) and e-mail addresses are removed.
+// `outgoing` is the same filter for whole prompts: the gate's re-identification pass lists the attendees by name, so every
+// message to the model goes through it (guardLLM) and the list reads "[Speaker 1]", "[Speaker 2]", … instead.
+const ORDINARY = new Set('will may mark grace rose hope faith jack frank bill art gene dean pat rich sunny summer dawn eve ray jay lane chase drew april june august joy ivy lily daisy iris olive violet ruby amber pearl crystal melody harmony charity angel guy major king prince duke earl baron bishop pope page reed rod rob sue bob nick don ken max van young long good best bright brown black white green gray grey gold silver stone wood woods field fields banks brook brooks rivers hill hills forest church bell ball cook baker carpenter mason miller potter taylor smith fisher hunter parker walker carter porter turner cooper fox wolf bird rice salt pepper berry cherry little short small strong sharp wise moody sweet love price cash bond power powers day week winter west north east south early late case chance cross dale glen heath cliff can so an do go in on to he she you see son sun sung man may june long wen her sang many than hang chin pan pen tang tan fang song ping wing ho no yes ma pa bo jo di ai she shin mine'.split(' '));
+const MONTHISH = new Set(['may', 'april', 'june', 'august']);
+const LABEL_WORDS = new Set('speaker unknown participant attendee guest host user room meeting team organiser organizer chair moderator interviewer interviewee caller person member staff the of and'.split(' '));
+const CONTACT_RE = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
+// Day-and-month dates (no year, so not a birthday) stay readable for the alignment and accuracy passes: redactPII turns
+// "due by January 15" into "due by [date]", and the model then disputes the correct date or cannot repair a wrong one.
+const DAY_RE = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.? \d{1,2}(?:st|nd|rd|th)?\b(?!,? \d{4})|(?<![年\d])\d{1,2}月\d{1,2}[日号]/g;
+function redactButDates(text, roster) {
+  const kept = [];
+  const s = text.replace(DAY_RE, (m) => `\u27e8${kept.push(m) - 1}\u27e9`);
+  return redactPII(s, roster).replace(/\u27e8(\d+)\u27e9/g, (m, i) => kept[Number(i)] ?? m);
+}
+export function nameFilter(clean, roster, { seed = 1, lang = 'en', shared = [] } = {}) {
+  const idOf = new Map(roster.map((r) => [r.name, r.id]));
+  const P0 = buildPseudonyms({ roster, lines: clean.map((l) => ({ speakerId: idOf.get(l.speaker), speakerName: l.speaker, text: l.text })), lang }, { seed, lang, shared });
+  const token = new Map(P0.entries.filter((e) => e.kind === 'speaker').map((e) => [e.id, e.token]));
+  const forms = new Map(); // lower-case form → {token, full}
+  for (const r of roster) {
+    if (/[\u3400-\u9fff]/.test(r.name)) continue; // the gate masks CJK names unconditionally
+    const words = r.name.split(/[\s.]+/).filter((w) => /^\p{L}[\p{L}'’-]+$/u.test(w) && !LABEL_WORDS.has(w.toLowerCase()));
+    if (!words.length) continue;
+    if (words.length > 1) forms.set(r.name.toLowerCase(), { token: token.get(r.id), full: true });
+    for (const w of words) if (!forms.has(w.toLowerCase())) forms.set(w.toLowerCase(), { token: token.get(r.id), full: false });
+  }
+  const contact = (t) => String(t).replace(CONTACT_RE, lang === 'zh' ? '一个邮箱地址' : 'an email address').replace(/\bI['’]ll\b/g, 'I will');
+  const cjk = new Map(roster.filter((r) => /[\u3400-\u9fff]/.test(r.name) && !/^(?:发言人|说话人|发言者|未知|主持人|会议室)/.test(r.name)).flatMap((r) => [[r.name, token.get(r.id)], ...(/^[\u4e00-\u9fff]{3}$/.test(r.name) ? [[r.name.slice(1), token.get(r.id)]] : [])]));
+  const maskCjk = (t) => [...cjk].sort((a, b) => b[0].length - a[0].length).reduce((s, [n, tok]) => s.split(n).join(tok), t);
+  if (!forms.size) return { texts: clean.map((l) => contact(l.text)), outgoing: (t) => maskCjk(contact(t)) };
+  const alt = [...forms.keys()].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const RE = new RegExp(`(?<![\\p{L}\\p{N}_\\[@])(?:${alt})(?![\\p{L}\\p{N}_@])`, 'giu');
+  const hit = (m, off, str) => {
+    const low = m.toLowerCase(), f = forms.get(low);
+    if (f.full) return f.token;
+    const lower = m === low, before = str.slice(0, off), after = str.slice(off + m.length);
+    if (lower && (low.length < 4 || ORDINARY.has(low))) return null;
+    if (ORDINARY.has(low)) {
+      if (/(?:^|[.!?]\s+)$/.test(before) && !/^\s*,/.test(after)) return null;
+      if (MONTHISH.has(low) && (/\b(?:in|by|of|until|till|since|from|before|after|late|early|mid|this|next|last|and|to)[\s-]+$/i.test(before) || /^\s*\d/.test(after))) return null;
+    }
+    return f.token;
+  };
+  const apply = (t) => t.replace(RE, (m, off, str) => hit(m, off, str) || m).replace(/(\[(?:Speaker|Person) \d+\])(?:\s+\1)+/g, '$1');
+  const texts = clean.map((l) => {
+    const text = contact(l.text);
+    let left = false;
+    P0.mask(text).text.replace(RE, (m, off, str) => { if (hit(m, off, str)) left = true; return m; });
+    if (!left) return text;
+    return apply(text);
+  });
+  return { texts, outgoing: (t) => maskCjk(apply(contact(t))) };
+}
+const guardLLM = (llm, outgoing) => llm && ({ ...llm, chat: (messages, opts) => llm.chat(messages.map((m) => (m.role === 'system' ? m : { ...m, content: outgoing(m.content) })), opts) });
 const claimText = (c) => (typeof c === 'string' ? c : String(c?.text ?? ''));
 
 /**
  * processTranscript({lines:[{speaker, text, t?}], title, date, lang, llm, organiserKey, publicContext?, onProgress?})
  *   → Promise<{source, minutesText, items}>
+ * review:true adds what buildReview() needs to `source` (never to `items`): the transcript lines, evidence line numbers, a
+ * second accuracy check and the reason for every seal. It is private material: the hub stores it only encrypted.
+ * The title is NOT given to the gate or the model: words in the gate's public context are exempt from name masking, so a
+ * title such as "Kofi 1:1" used to unmask that name everywhere.
  */
-export async function processTranscript({ lines = [], title = 'Meeting', date = null, lang = null, llm = null, organiserKey = null, publicContext = null, onProgress = () => {}, seed = 1 } = {}) {
+export async function processTranscript({ lines = [], title = 'Meeting', date = null, lang = null, llm = null, organiserKey = null, publicContext = null, onProgress = () => {}, seed = 1, review = false } = {}) {
   const step = (s) => { try { onProgress(s); } catch { /* */ } };
   const clean = lines.map((l) => ({ speaker: String(l?.speaker ?? '').trim(), text: String(l?.text ?? '').trim() })).filter((l) => l.speaker && l.text);
   if (!clean.length) throw new Error('processTranscript: no lines');
@@ -132,9 +214,11 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   const roster = labels.map((name, i) => ({ id: `spk${i + 1}`, name }));
   const idOf = new Map(roster.map((r) => [r.name, r.id]));
   const L = lang === 'en' || lang === 'zh' ? lang : dominantLang(clean.map((l) => l.text));
-  const ctx = Array.isArray(publicContext) && publicContext.length ? publicContext : [String(title)];
+  const ctx = Array.isArray(publicContext) && publicContext.length ? publicContext : ['Internal meeting'];
 
   step('denaming');
+  const { texts: fed, outgoing } = nameFilter(clean, roster, { seed, lang: L, shared: expandPublicContext(ctx) });
+  llm = guardLLM(llm, outgoing);
   let cap = null;
   const traces = {};
   const gate = {
@@ -148,7 +232,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   const s = createSession({ sid: randomUUID(), roster, policy: { k: 1, publicContext: ctx, pseudonym: true, lang: L }, llm, gate });
   for (const m of roster) s.join(m);
   let ts = Date.parse(date || '') || Date.now();
-  for (const l of clean) s.ingest({ speakerId: idOf.get(l.speaker), text: l.text, ts: ts += 1000, final: true });
+  clean.forEach((l, i) => s.ingest({ speakerId: idOf.get(l.speaker), text: fed[i], ts: ts += 1000, final: true }));
   let d;
   try { d = await s.draft({}); } finally { s.end(); }
 
@@ -195,10 +279,10 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   for (const it of d.items) {
     const kind = KIND_MAP[it.kind] || 'idea';
     if (it.roleRisk) { // the gate would cut it from the public release: seal the whole claim for the room
-      items.push({ topic: it.topic, kind, text: WITHHELD, gateText: it.text, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(it.text) }], names: [], why: 'role-revealing' });
+      items.push({ topic: it.topic, kind, text: WITHHELD, gateText: it.text, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(it.text), category: 'role', by: 'gate' }], names: [], why: 'role-revealing' });
       continue;
     }
-    const sensitive = own.length && FIGURE_RE.test(it.text) ? [{ placeholderText: L === 'zh' ? '[某数值]' : '[a figure]', plaintext: ownText }] : [];
+    const sensitive = own.length && FIGURE_RE.test(it.text) ? [{ placeholderText: L === 'zh' ? '[某数值]' : '[a figure]', plaintext: ownText, category: 'figure', by: 'gate' }] : [];
     FIGURE_RE.lastIndex = 0;
     items.push({ topic: it.topic, kind, text: it.text, gateText: it.text, sensitive, names: namesIn(it.text) });
   }
@@ -210,11 +294,11 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     const tt = terms(t);
     if (tt.size < 3 || finals.some((f) => overlap(tt, f) >= 0.5 || overlap(f, tt) >= 0.5)) continue;
     const topic = P.finalize(String(sec.topic || (L === 'zh' ? '讨论' : 'Discussion')));
-    items.push({ topic, kind: KIND_MAP[c?.kind] || 'idea', text: WITHHELD, gateText: P.finalize(t), sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(t) }], names: [], why: 'deleted-by-gate' });
+    items.push({ topic, kind: KIND_MAP[c?.kind] || 'idea', text: WITHHELD, gateText: P.finalize(t), sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(t), category: 'withheld', by: 'gate' }], names: [], why: 'deleted-by-gate' });
   }
 
   // provenance
-  const maskedLines = clean.map((l) => ({ speaker: l.speaker, text: redactPII(P.mask(l.text).text, cap.transcript.roster || []) }));
+  const maskedLines = clean.map((l, i) => ({ speaker: l.speaker, text: redactButDates(P.mask(fed[i]).text, cap.transcript.roster || []) }));
   const claimsForAlign = items.map((i) => unmask(i.gateText));
   let al = { prov: new Map(), spans: new Map(), whole: new Map(), omitted: [], fix: new Map() };
   if (llm) { try { al = await llmAlign(llm, items.map((i) => i.gateText), maskedLines); } catch { /* lexical fallback */ } }
@@ -225,7 +309,8 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     const it = items[i];
     if (fixed == null) { it._drop = true; continue; }
     const safe = roomText(P.finalize(fixed));
-    if (it.text === WITHHELD) { it.sensitive = [{ placeholderText: WITHHELD, plaintext: safe }]; continue; }
+    it._fixed = true;
+    if (it.text === WITHHELD) { it.sensitive = [{ ...it.sensitive[0], plaintext: safe }]; continue; }
     it.text = safe; it.gateText = safe; it.names = []; it.sensitive = [];
     al.spans.delete(i); al.whole.delete(i);
     claimsForAlign[i] = safe;
@@ -236,21 +321,29 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   const ROOM = L === 'zh' ? '会内事项' : 'Room-only';
   const figs = confidentialFigures(clean);
   const solid = (s) => String(s).replace(/\[room-only \d+\]/g, '').replace(/[\s\p{P}\p{S}]/gu, '').length;
-  const sealWhole = (it, original) => { it.text = WITHHELD; it.sensitive = [{ placeholderText: WITHHELD, plaintext: roomText(original) }]; it.names = []; it.topic = ROOM; };
+  const sealWhole = (it, original, category, by) => { it.text = WITHHELD; it.sensitive = [{ placeholderText: WITHHELD, plaintext: roomText(original), category, by }]; it.names = []; it.topic = ROOM; };
   items.forEach((it, i) => {
     it.provenance = checkedProvenance(al.prov.get(i), claimsForAlign[i], clean);
     if (it.text === WITHHELD) { if (hasPersonalCue(it.topic) || hasPersonalCue(it.sensitive[0]?.plaintext)) it.topic = ROOM; return; }
     const original = it.text;
     // the model over-seals: a whole-claim seal needs deterministic evidence (a personal cue or a confidential figure)
-    if (al.whole.has(i) && (hasPersonalCue(original) || figureSpans(original, figs).length)) { sealWhole(it, original); return; }
-    const spans = [...new Set([...(al.spans.get(i) || []).filter((x) => keepSpan(x.text, x.category, original, figs)).map((x) => x.text), ...figureSpans(original, figs), ...personalSpans(original)])].sort((a, b) => b.length - a.length);
+    if (al.whole.has(i) && (hasPersonalCue(original) || figureSpans(original, figs).length)) { sealWhole(it, original, al.whole.get(i) || (hasPersonalCue(original) ? 'personal' : 'unpublished'), 'both'); return; }
+    const model = (al.spans.get(i) || []).filter((x) => keepSpan(x.text, x.category, original, figs));
+    const figHits = figureSpans(original, figs), cueHits = personalSpans(original);
+    const spans = [...new Set([...model.map((x) => x.text), ...figHits, ...cueHits])].sort((a, b) => b.length - a.length);
+    // who asked for this seal: the model, the deterministic backstop (keyword / confidential figure), or both
+    const touches = (x, sp) => x.includes(sp) || sp.includes(x);
+    const origin = (sp) => {
+      const m = model.find((x) => touches(x.text, sp)), f = figHits.some((x) => touches(x, sp)), c = cueHits.some((x) => touches(x, sp));
+      return { category: m?.category || (c ? 'personal' : f ? 'unpublished' : 'other'), by: m && (f || c) ? 'both' : m ? 'model' : 'backstop' };
+    };
     for (const sp of spans) {
       if (!sp.trim() || !it.text.includes(sp)) continue; // overlapped by a longer span already sealed
       const ph = `[room-only ${it.sensitive.length + 1}]`;
       it.text = it.text.split(sp).join(ph);
-      it.sensitive.push({ placeholderText: ph, plaintext: roomText(sp) });
+      it.sensitive.push({ placeholderText: ph, plaintext: roomText(sp), ...origin(sp) });
     }
-    if (it.text !== original && solid(it.text) < 0.5 * solid(original)) { sealWhole(it, original); return; }
+    if (it.text !== original && solid(it.text) < 0.5 * solid(original)) { const o = origin(spans[0] || ''); sealWhole(it, original, o.category, o.by); return; }
     if (hasPersonalCue(it.topic) || figureSpans(it.topic, figs).length) it.topic = ROOM;
     it.names = it.names.filter((n) => it.text.includes(n.token));
   });
@@ -258,13 +351,31 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   for (const o of al.omitted) {
     const masked = P.finalize(o.text);
     items.push({ topic: L === 'zh' ? '会内事项' : 'Room-only', // never the model's topic: it would describe the sealed matter
-       kind: 'fact', text: WITHHELD, gateText: masked, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(o.text) }], names: [], provenance: checkedProvenance(o.provenance, roomText(o.text), clean), why: 'room-only' });
+       kind: 'fact', text: WITHHELD, gateText: masked, sensitive: [{ placeholderText: WITHHELD, plaintext: roomText(o.text), category: hasPersonalCue(o.text) ? 'personal' : 'omitted', by: 'model' }], names: [], provenance: checkedProvenance(o.provenance, roomText(o.text), clean), why: 'room-only' });
   }
   for (const l of clean) delete l._terms;
-  const outItems = items.filter((it) => !it._drop).map(({ gateText, why, _drop, ...rest }) => rest); // eslint-disable-line no-unused-vars
+  const kept = items.filter((it) => !it._drop);
+  const outItems = kept.map(({ gateText, why, _drop, _fixed, ...rest }) => rest); // eslint-disable-line no-unused-vars
 
   const meta = { meetingId: randomUUID(), title: String(title), date: date || new Date(ts).toISOString().slice(0, 10), lang: L, policy: POLICY, participants: labels.map((_, i) => `p${i + 1}`) };
   const source = { v: 1, meta, items: outItems, speakers: labels, organiserKey: organiserKey ?? null };
+  if (review) {
+    const fill = (it) => it.sensitive.reduce((t, x) => t.split(x.placeholderText).join(x.plaintext), it.text);
+    let chk = null;
+    if (llm) { try { chk = await llmCheck(llm, outItems.map((it) => ({ kind: it.kind, text: fill(it) })), maskedLines); } catch { /* summary.checked = false tells the organiser */ } }
+    source.v = 2;
+    source.salt = b64u(randomBytes(16)); // makes the stored digest of a source useless for guessing its content
+    source.checked = !!chk;
+    source.lines = clean.map(({ speaker, text }) => ({ speaker, text }));
+    source.privateNames = partList;
+    const said = clean.map((l) => l.text).join('\n');
+    source.publicNames = [...new Set([...publicWords, ...PUBLIC_FIGURES.filter((n) => said.includes(n))])];
+    source.items = outItems.map((it, i) => {
+      const c = chk?.get(i);
+      return { id: `b${i + 1}`, ...it, origin: kept[i].why || 'minutes', repaired: !!kept[i]._fixed,
+        evidence: c?.lines || [], check: c ? { ok: c.ok, issue: roomText(c.issue) } : null };
+    });
+  }
   step('done');
   return { source, minutesText: publicMinutesText(outItems, meta), items: outItems };
 }

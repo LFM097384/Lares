@@ -30,7 +30,11 @@ export function confidentialFigures(lines, { window = 2 } = {}) {
   const take = (t) => {
     for (const m of String(t).match(NUM_RE) || []) { const v = m.replace(/,$/, ''); const n = Number(v.replace(/,/g, '')); if (v.includes('.') || (n >= 10 && !(n >= 1900 && n <= 2100))) out.add(v); }
     for (const m of String(t).match(ZH_NUM_RE) || []) out.add(m);
-    for (const m of String(t).match(EN_WORD_FIG_RE) || []) out.add(m.toLowerCase());
+    for (const m of String(t).match(EN_WORD_FIG_RE) || []) {
+      const f = m.toLowerCase();
+      out.add(f);
+      out.add(f.replace(/[\s-]+and\s+a\s+half/, '')); // somebody rounds it later: "but not twelve points"
+    }
   };
   lines.forEach((l, i) => {
     if (!CONFIDENTIAL_CUES.test(l.text)) return;
