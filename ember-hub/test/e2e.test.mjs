@@ -70,6 +70,10 @@ async function runFlow({ llm, shots, slowMs = 0, timeout = 30_000, real = false 
 
     // 1. 欢迎页 → 生成钥匙 → 备份
     await org.goto(h.base + '/');
+    await org.waitForSelector('#l-slot[data-ready]');
+    await shot(org, '00-landing');
+    await org.click('#signin'); // 落地页 → 生成钥匙 / 从备份恢复
+    await org.waitForSelector('#restore');
     await org.waitForSelector('#name');
     await shot(org, '01-welcome');
     await makeIdentity(org, 'Ana Ruiz');

@@ -1,0 +1,109 @@
+{
+  "WARNING": "PUBLIC THROWAWAY SAMPLE KEYS. Published on purpose: they open only the two fictional sample minutes next to this file. Never use them for anything else. 这些是故意公开的样例钥匙,只能打开旁边两份虚构的纪要。",
+  "signer": {
+    "id": "u_o4tzbcppjftmjrqpgre4",
+    "name": "sample-signer",
+    "encPub": {
+      "kty": "OKP",
+      "crv": "X25519",
+      "x": "9NKCAhWLyoQ2Rke1ycWkHzRF8uHdzys-wpI8eBBT-nI"
+    },
+    "sigPub": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "020fVwZXH92_cqq0MLzthJ9VWotE0TtxGpzxJeWZxwk"
+    }
+  },
+  "readers": {
+    "participant": {
+      "id": "u_zrpaxbpxqkvbj6qg55rh",
+      "name": "sample-participant",
+      "enc": {
+        "publicJwk": {
+          "kty": "OKP",
+          "crv": "X25519",
+          "x": "1z1QpDNXDCMgFlqc2eTwqS5nBy95q3oZTQkQ3oGfHHE"
+        },
+        "privateJwk": {
+          "kty": "OKP",
+          "crv": "X25519",
+          "x": "1z1QpDNXDCMgFlqc2eTwqS5nBy95q3oZTQkQ3oGfHHE",
+          "d": "YCxNQzV-DZedL-VhS6iUnos1HhG_TEEtcwfzepMYv3Y"
+        }
+      },
+      "sig": {
+        "publicJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "ZcJ4AkIVHEbQIwnRTObnBOssybmWVC8Mh6LrM7S80Ho"
+        },
+        "privateJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "ZcJ4AkIVHEbQIwnRTObnBOssybmWVC8Mh6LrM7S80Ho",
+          "d": "0twhENompfYZ4ok0uZDQVDRr-bNl9L8PiWDnZVo3MGs"
+        }
+      }
+    },
+    "speaker": {
+      "id": "u_yd7yfsn2qwijuvgfgym7",
+      "name": "sample-speaker",
+      "enc": {
+        "publicJwk": {
+          "kty": "OKP",
+          "crv": "X25519",
+          "x": "MRXeENohwBhy5AzSzRRmhCnO2TSMxPk6vndYtKkookA"
+        },
+        "privateJwk": {
+          "kty": "OKP",
+          "crv": "X25519",
+          "x": "MRXeENohwBhy5AzSzRRmhCnO2TSMxPk6vndYtKkookA",
+          "d": "QAN9vcywq7LJCPPL86EsWdL4i_slyPrSD8lc6IKPZF0"
+        }
+      },
+      "sig": {
+        "publicJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "IzY87ZbHNXiGgqxeOb2YlxfpH_S9sXLHTRfX5Y3nujo"
+        },
+        "privateJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "IzY87ZbHNXiGgqxeOb2YlxfpH_S9sXLHTRfX5Y3nujo",
+          "d": "sXIaspGQcDfOkLoYfbPDkQj-lNVqRatd056x7yusgUU"
+        }
+      }
+    },
+    "organiser": {
+      "id": "u_6nkhwuy5rpdqwf4skhk4",
+      "name": "sample-organiser",
+      "enc": {
+        "publicJwk": {
+          "kty": "OKP",
+          "crv": "X25519",
+          "x": "u0EQ2NG-ObnERbVVNP4Z7pj4MHGHDvK1vt3dYRIDHSc"
+        },
+        "privateJwk": {
+          "kty": "OKP",
+          "crv": "X25519",
+          "x": "u0EQ2NG-ObnERbVVNP4Z7pj4MHGHDvK1vt3dYRIDHSc",
+          "d": "CKg8OrekjuoI9ZLZmpgAMNtiMzVjuF-iw3A3oYeE3Wg"
+        }
+      },
+      "sig": {
+        "publicJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "QmJyu_863eTV9v-F7rsl7DApUWAE7AL_A43POD4tMW8"
+        },
+        "privateJwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "QmJyu_863eTV9v-F7rsl7DApUWAE7AL_A43POD4tMW8",
+          "d": "kKwNp6Is6hNRllMRSnEu-uLkwiM0VHpSZlyV3I3gQYs"
+        }
+      }
+    }
+  }
+}

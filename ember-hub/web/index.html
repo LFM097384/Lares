@@ -4,15 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="description" content="Sealed meeting minutes: one file for everyone, and each person's copy opens to a different depth. 封存纪要：同一份文件发给所有人，每个人打开的深浅不同。">
+<meta name="ember-hub" content="">
 <title>Ember Hub</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c2410c'/%3E%3Cpath d='M16 7c3 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 3-7 1 2 2 3 3 3 0-3-1-5 0-7z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css">
-<script>document.documentElement.dataset.theme = localStorage.getItem('eh.theme') || 'light';</script>
+<script>document.documentElement.dataset.theme = localStorage.getItem('eh.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
 </head>
 <body>
+<a class="skip" id="skip" href="#view"></a>
 <header class="top"><div class="top-in" id="top"></div></header>
 <main id="view"></main>
 <footer id="foot"></footer>
+<noscript>Ember Hub decrypts minutes in your browser, so it needs JavaScript. 纪要要在浏览器里解密，请打开 JavaScript。</noscript>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
