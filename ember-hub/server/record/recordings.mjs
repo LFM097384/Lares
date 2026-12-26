@@ -205,7 +205,7 @@ export class Recordings {
 }
 
 /** /api/speech and /api/recordings…  Returns undefined when the path is not ours. `start` makes a meeting out of a transcript. */
-export async function recordingRoutes({ recs, engine, req, res, url, user, send, body, start }) {
+export async function recordingRoutes({ recs, engine, req, res, url, user, send, body, start, look }) {
   const p = url.pathname, method = req.method, q = url.searchParams;
   if (p === '/api/speech') {
     if (method === 'GET') return send(res, 200, engine.status());
@@ -234,10 +234,11 @@ export async function recordingRoutes({ recs, engine, req, res, url, user, send,
       if (sub === 'naming' && method === 'GET') return send(res, 200, recs.naming(r));
       if (sub === 'edits' && method === 'PUT') return send(res, 200, recs.saveEdits(r, await body(req)));
       if (sub === 'clip' && method === 'GET') { const b = recs.clip(r, { ch: q.get('ch'), from: Number(q.get('from')), to: Number(q.get('to')) }); res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': b.length, 'Cache-Control': 'no-store' }); return res.end(b); }
+      if (sub === 'splits' && method === 'POST') { const b = await body(req); return send(res, 200, await look(recs.transcript(r, b.edits, b.lang).text, b.lang)); }
       if (sub === 'confirm' && method === 'POST') {
         const b = await body(req), { text, labels, edits } = recs.transcript(r, b.edits, b.lang);
         if (r.taken) throw err(409, 'already_confirmed'); r.taken = true;
-        let made; try { made = start({ title: b.title, date: b.date, lang: b.lang, transcript: text, myLabel: typeof b.me === 'string' ? labels[rootOf(edits, b.me)] : null, labels: Object.values(labels) }); } catch (e) { r.taken = false; throw e; }
+        let made; try { made = start({ title: b.title, date: b.date, lang: b.lang, transcript: text, myLabel: typeof b.me === 'string' ? labels[rootOf(edits, b.me)] : null, labels: Object.values(labels), split: b.split, parts: b.parts, audience: b.audience }); } catch (e) { r.taken = false; throw e; }
         // the meeting now has the words; the sound and everything else about the recording goes
         let deleted = true; try { await recs.remove(r); } catch { deleted = false; r.taken = false; }
         return send(res, 201, { ...made, audioDeleted: deleted });

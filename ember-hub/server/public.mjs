@@ -90,7 +90,7 @@ export class Public {
   room(usd) { return this.usage().usd + this.reserved() + usd <= this.limits.usdPerDay; }
 
   /** May this user start (or retry) a meeting now? → {error} or {job}. Counts it at once, so parallel requests cannot slip through. */
-  admit(user, text, price) {
+  admit(user, text, price, parts = 1) { // parts: one recording that becomes several meetings counts once and may cost as much as they do together
     const L = this.limits, code = this.codeOf(user), u = this.usage();
     if (!code || code.revoked) return { status: 403, error: code ? 'code_revoked' : 'code_required' };
     const mine = (u.codes[code.id] ||= { meetings: 0, asks: 0 });
@@ -98,7 +98,7 @@ export class Public {
     if (u.meetings >= L.meetingsPerDay) return { status: 429, error: 'day_full' };
     if (this.jobs.size >= L.jobs) return { status: 429, error: 'busy' };
     // about 30 model calls read the transcript; most of it comes from the provider's cache, a burst of parallel calls does not
-    const t = tokensOf(text) + 3000, max = (t * 13 * price.miss + t * 30 * price.hit + 64_000 * price.out) / 1e6;
+    const t = tokensOf(text) + 3000, max = parts * (t * 13 * price.miss + t * 30 * price.hit + 64_000 * price.out) / 1e6;
     if (!this.room(max)) return { status: 429, error: 'budget' };
     mine.meetings++; u.meetings++; this.saveUsage();
     const job = { max, usd: 0, over: false }; this.jobs.add(job);
@@ -167,4 +167,4 @@ export const HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000',
 };
 /** A request path with everything personal taken out, for the log. */
-export const routeOf = (p) => (/^\/api\//.test(p) ? (/^\/api\/[a-z]+(?:\/[a-z]+)?$/.test(p) ? p : (/^\/api\/(?:v|public|claim|seat|meetings)\/[^/]+(\/(?:draft|transcript|notes|publish|convert|events|artefact|public|share|retry|speakers))?/.exec(p) || []).slice(0, 1).map((x) => x.replace(/^(\/api\/[a-z]+\/)[^/]+/, '$1:id'))[0] || '/api/?') : 'page');
+export const routeOf = (p) => (/^\/api\//.test(p) ? (/^\/api\/[a-z]+(?:\/[a-z]+)?$/.test(p) ? p : (/^\/api\/(?:v|public|claim|seat|meetings)\/[^/]+(\/(?:draft|transcript|notes|publish|split|convert|events|artefact|public|share|retry|speakers))?/.exec(p) || []).slice(0, 1).map((x) => x.replace(/^(\/api\/[a-z]+\/)[^/]+/, '$1:id'))[0] || '/api/?') : 'page');

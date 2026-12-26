@@ -7,4 +7,6 @@ export const STAGE_PROMPTS = [
   ['ember/core/gate/l4.mjs', 'You are a red-team re-identification analyst', 'privacy'],
   ['ember/seal/from-transcript.mjs', 'You prepare sealed meeting minutes', 'privacy'],
   ['ember/seal/from-transcript.mjs', 'You audit meeting minutes', 'recheck'],
+  ['ember/seal/from-minutes.mjs', 'You prepare minutes that another AI wrote', 'privacy'],
+  ['ember/seal/from-minutes.mjs', 'You are the last reader before minutes', 'recheck'],
 ];

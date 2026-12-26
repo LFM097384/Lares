@@ -86,7 +86,7 @@ test('peeks reach the organiser only, a late page catches up, nothing is stored 
     const { data: a } = await other.call(`/api/v/${m.id}`), id = a.blocks.find((b) => /roofer/.test(b.text)).id;
     const v = await seal.openArtefact(a, bram), o = await seal.openArtefact(a, me), out = await seal.openArtefact(a, null);
     assert.deepEqual([v.owners, v.mine, o.owners, o.mine, out.owners, out.lockedOwners], [[{ blockId: id, names: ['Bram Vos'] }], [id], [{ blockId: id, names: ['Bram Vos'] }], [], [], [id]]);
-    assert.ok(!/Bram|Vos/.test(JSON.stringify(a) + JSON.stringify(out)));
+    assert.ok(!/Bram|Vos/.test((JSON.stringify(a) + JSON.stringify(out)).replace(/[A-Za-z0-9_-]{40,}/g, ''))); // three letters turn up in ciphertext by chance
     assert.deepEqual([(await org.call('/api/meetings')).data.meetings[0].todos, (await other.call('/api/meetings')).data.meetings[0].decisions], [1, 1]);
   } finally { go(); await h.close(); }
 });

@@ -30,6 +30,7 @@ import { cleanOwners, cleanHighlights, mostlyPublic } from './owners.mjs';
 import { NICK_ZH } from './review.mjs';
 import { writeMinutes, checkBatch, verifiedQuotes, askLines } from './minutes.mjs';
 import { TOKEN_RE, terms, overlap } from './lexical.mjs';
+import { suggestCuts } from './audience.mjs';
 import { b64u, randomBytes } from './util.mjs';
 
 export const WITHHELD = '[withheld]';
@@ -285,6 +286,16 @@ export async function namesInText(llm, texts) {
 }
 const claimText = (c) => (typeof c === 'string' ? c : String(c?.text ?? ''));
 
+/** The lines as `source.lines` will hold them: places found in them can be used on the draft later. */
+export const cleanLines = (lines) => lines.map((l) => ({ speaker: String(l?.speaker ?? '').trim(), text: String(l?.text ?? '').trim(), ...(l?.t === undefined ? {} : { t: l.t }) })).filter((l) => l.speaker && l.text)
+  .flatMap((l) => splitLong(l.text).map((text) => ({ ...l, text })));
+/** Did the audience change (audience.mjs)? Speakers are masked before the model reads anything. No model: the rules alone. */
+export async function suggestSplits({ lines, llm = null, lang = null }) {
+  const L = lang === 'en' || lang === 'zh' ? lang : dominantLang(lines.map((l) => l.text)), roster = [...new Set(lines.map((l) => l.speaker))].map((name, i) => ({ id: `spk${i + 1}`, name }));
+  const mask = llm ? nameFilter(lines.map(({ speaker, text }) => ({ speaker, text })), roster, { lang: L, shared: expandPublicContext(['Internal meeting']) }).outgoing : undefined;
+  return suggestCuts(llm && (async (system, user) => (await chatJSON(llm, [{ role: 'system', content: system }, { role: 'user', content: user }], { temperature: 0 })).data), lines, { mask });
+}
+
 /**
  * processTranscript({lines:[{speaker, text, t?}], title, date, lang, llm, organiserKey, publicContext?, onProgress?, onPeek?})
  *   → Promise<{source, minutesText, items}>
@@ -295,7 +306,7 @@ const claimText = (c) => (typeof c === 'string' ? c : String(c?.text ?? ''));
  * The title is NOT given to the gate or the model: words in the gate's public context are exempt from name masking, so a
  * title such as "Kofi 1:1" used to unmask that name everywhere.
  */
-export async function processTranscript({ lines = [], title = 'Meeting', date = null, lang = null, llm = null, organiserKey = null, publicContext = null, onProgress = () => {}, onPeek = null, seed = 1, review = false, auditor = null } = {}) {
+export async function processTranscript({ lines = [], title = 'Meeting', date = null, lang = null, llm = null, organiserKey = null, publicContext = null, onProgress = () => {}, onPeek = null, seed = 1, review = false, auditor = null, also = [] } = {}) { // also: people who were there and did not speak in these lines; their names are private too
   const step = (s) => { try { onProgress(s); } catch { /* */ } };
   const clean = lines.map((l) => ({ speaker: String(l?.speaker ?? '').trim(), text: String(l?.text ?? '').trim() })).filter((l) => l.speaker && l.text)
     .flatMap((l) => splitLong(l.text).map((text) => ({ speaker: l.speaker, text })));
@@ -343,6 +354,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   const nameParts = new Set(privateNames);
   for (const n of privateNames) for (const w of n.split(/\s+/)) if (/^\p{Lu}[\p{L}'’-]{2,}$/u.test(w)) nameParts.add(w);
   for (const n of privateNames) if (/^[\u4e00-\u9fff]{3}$/.test(n)) nameParts.add(n.slice(1)); // 陈美雅 → 美雅
+  for (const n of also.map((x) => String(x).trim()).filter((x) => x.length >= 2 && !PUB.has(x))) { nameParts.add(n); if (/^[\u4e00-\u9fff]{3}$/.test(n)) nameParts.add(n.slice(1)); }
   const publicWords = new Set(P.entries.filter(isPublic).flatMap((e) => realOf(e).split(/\s+/)));
   let partList, NAME_RE;
   const setNames = () => {

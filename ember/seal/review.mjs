@@ -15,6 +15,7 @@
 //   {type:'sealBlock', blockId}           the whole block becomes one room-only seal; its topic becomes the neutral one
 //   {type:'edit', blockId, text, topic?}  new public text (and topic). See "Edits and placeholders" below.
 //   {type:'drop', blockId}                the block is removed for everyone
+//   {type:'keep', blockId}                a remark about a person (block.remark, from minutes another AI wrote) stays in on purpose
 //   {type:'owners', blockId, owners}      owners: [{label}|{name}], the whole new list; [] takes them off. Tasks and decisions only.
 //   {type:'showOwners', on}               on:false: nobody's version names who is responsible, in the whole meeting
 //   {type:'highlights', ids}              the up to three points shown first. A point that is dropped or sealed later leaves the list.
@@ -71,7 +72,7 @@ function toBlocks(source) {
     // eslint-disable-next-line no-control-regex
     text = text.split(/(\u0001\d+\u0001)/).map((p) => (/^\u0001\d+\u0001$/.test(p) ? marks[Number(p.slice(1, -1))] : plain(p))).join('');
     return { id, topic: plain(it.topic), kind: it.kind, text, seals, provenance: [...(it.provenance || [])], origin: it.origin || 'minutes', repaired: !!it.repaired, verified: !!it.verified,
-      evidence: [...(it.evidence || [])], check: it.check ? { ...it.check } : null, edited: !!it.edited, mseq: Number(it.mseq) || 0, owners: ownable(it.kind) ? cleanOwners(it.owners, source.speakers) : [] };
+      evidence: [...(it.evidence || [])], check: it.check ? { ...it.check } : null, edited: !!it.edited, remark: it.remark === true, mseq: Number(it.mseq) || 0, owners: ownable(it.kind) ? cleanOwners(it.owners, source.speakers) : [] };
   });
 }
 const toSource = (source, blocks) => {
@@ -79,7 +80,7 @@ const toSource = (source, blocks) => {
   out.items = blocks.map((b) => ({ id: b.id, topic: b.topic, kind: b.kind, text: b.text, provenance: b.provenance,
     sensitive: b.seals.filter((s) => s.kind === 'sensitive').map((s) => ({ placeholderText: `⟦${s.id}⟧`, plaintext: s.plaintext, id: s.id, category: s.category, by: s.by })),
     names: b.seals.filter((s) => s.kind === 'name').map((s) => ({ token: `⟦${s.id}⟧`, realName: s.plaintext, public: false, id: s.id, by: s.by })),
-    origin: b.origin, repaired: b.repaired, verified: b.verified, evidence: b.evidence, check: b.check, edited: b.edited, mseq: b.mseq, owners: b.owners }));
+    origin: b.origin, repaired: b.repaired, verified: b.verified, evidence: b.evidence, check: b.check, edited: b.edited, mseq: b.mseq, owners: b.owners, ...(b.remark ? { remark: true } : {}) }));
   return out;
 };
 const literal = (text) => text.replace(PH_RE, ' \u2063 '); // what is public in a block's text; the separator stops matches across a seal
@@ -164,6 +165,7 @@ export function applyReview(source, decisions = []) {
         break;
       }
       case 'drop': { const b = block(); blocks = blocks.filter((x) => x !== b); break; }
+      case 'keep': { block().remark = false; break; }
       case 'owners': {
         const b = block();
         if (!ownable(b.kind)) bad('not_a_task');
@@ -186,7 +188,7 @@ export function applyReview(source, decisions = []) {
 
 // ── buildReview ──────────────────────────────────────────────────────────────────────────────────────────────────────
 const REASON = {
-  personal: 'Personal, family or health matter, or the reason for an absence.', unpublished: 'A result or figure somebody asked to keep inside the group.',
+  internal: 'An internal figure, a customer or partner, or business that is not public yet.', personal: 'Personal, family or health matter, or the reason for an absence.', unpublished: 'A result or figure somebody asked to keep inside the group.',
   'money-person': 'Money tied to one identifiable person.', identifying: 'A detail that could single out one member of a small group.',
   name: 'The name of a private person.', figure: "A speaker's own figure.", role: "The statement gives away the speaker's role.",
   withheld: "Ember's checks removed this statement from the public minutes.", omitted: 'A private matter that the public minutes leave out.',
@@ -229,6 +231,7 @@ const TASK = /\b(?:will|['’]?ll|can you|could you|please|need(?:s)? to|by (?:m
 const NOT_A_NAME = new Set('january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday english chinese room-only ember decision'.split(' '));
 // 小周, 老王: how colleagues are called in Chinese; not a speaker label, so the masking does not know them
 export const NICK_ZH = /(?<![\u4e00-\u9fff大中从])[小老][王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范石廖贾夏韦付方邹熊孟秦邱侯江尹薛闫段雷](?![\u4e00-\u9fff]{0,1}(?:期|末|年|会|边|围|面|里|程|块|学))|(?<=[留请让找跟和与由给叫问是])[小老][王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范石廖贾夏韦付方邹熊孟秦邱侯江尹薛闫段雷]/gu;
+const AFTERWARDS = /(?:其他|其余|部分)(?:的)?(?:人|人员|同事|参会者|成员|与会者)?[^，。]{0,4}(?:离会|离开|退出|下线|离场)(?:之|以)?后|小范围(?:讨论|会议|沟通)|\bafter (?:the )?(?:others|rest|other participants|everyone else)\b[^.]{0,16}\b(?:left|dropped|leave)/i;
 const SEVERITY = { high: 3, medium: 2, low: 1 };
 
 function scorer(source) {
@@ -247,6 +250,7 @@ function scorer(source) {
 
 /**
  * buildReview(source) → {summary, blocks, flags, highlights:[block id], showOwners}
+ *   basis: 'transcript' | 'minutes' (another AI wrote them; `evidence` is then the original sentence and nothing checks its truth)
  *   summary: {lines, blocks, sealed, needsAttention, checked}   needsAttention = blocks with a high or medium flag;
  *            checked = the second accuracy pass by the model ran (false: no model, or it failed)
  *   blocks:  [{id, topic, kind, text, seals:[{id, kind, plaintext, reason, category, confidence}], evidence:[{speaker, text}],
@@ -254,7 +258,7 @@ function scorer(source) {
  *   flags:   the same shape, about the title.
  */
 export function buildReview(source) {
-  const blocks = toBlocks(source), { lines, match } = scorer(source), hasPersonalCue = lines.length ? personalCueIn(lines) : anyPersonalCue;
+  const given = source.basis === 'minutes', blocks = toBlocks(source), { lines, match } = scorer(source), hasPersonalCue = lines.length ? personalCueIn(lines) : anyPersonalCue;
   const figs = confidentialFigures(lines), allText = lines.map((l) => l.text).join('\n'), allNums = numbersIn(allText);
   const labels = (source.speakers || []).map(String);
   const privateNames = [...new Set([...(source.privateNames || []), ...labels, ...labels.flatMap((l) => l.split(/\s+/)), ...blocks.flatMap((b) => b.seals.filter((s) => s.kind === 'name').map((s) => s.plaintext))])]
@@ -285,7 +289,9 @@ export function buildReview(source) {
     else if (SINGLE.test(pub)) flag('single-person', 'low', 'About one unnamed person; people who know the group may guess who.');
     // — is it accurate? —
     if (b.check?.ok === false) flag('disputed', 'high', b.check.issue || 'A second check by the model found this claim inaccurate.');
-    if (lines.length) {
+    if (b.remark) flag('remark', 'high', 'A remark about how a person behaved, not about the matter. Leave it out?');
+    if (given && AFTERWARDS.test(full)) flag('after-others-left', 'high', 'This seems to have been said after others had left the meeting.');
+    if (lines.length && !given) {
       if (!evidence.length || (support < 0.34 && !mine.length)) flag('weak-evidence', 'medium', 'No line of the transcript clearly supports this.');
       else if (source.checked && b.check && !mine.length) flag('weak-evidence', 'medium', 'The second check named no line that supports this; the lines shown only share words with it.');
       const nums = /[零〇一二三四五六七八九十百千万]/.test(said) ? [] : [...numbersIn(full)].filter((n) => n >= 3 && !numbersIn(said).has(n));
@@ -307,13 +313,13 @@ export function buildReview(source) {
     sealed += b.seals.length;
     return { id: b.id, topic: b.topic, kind: b.kind, text: b.text,
       seals: b.seals.map((s) => ({ id: s.id, kind: s.kind, plaintext: s.plaintext, reason: (REASON[s.category] || REASON.other) + (BY[s.by] || ''), category: s.category, confidence: CONFIDENCE[s.by] || 'medium' })),
-      evidence: evidence.map((l) => ({ ...l })), flags, edited: b.edited, owners: b.owners };
+      evidence: evidence.map((l) => ({ ...l })), flags, edited: b.edited, owners: b.owners, ...(b.remark ? { remark: true } : {}) };
   });
   const title = String(source.meta?.title ?? ''), flags = [];
   const inTitle = seen(title);
   if (inTitle.length) flags.push({ code: 'name-in-title', severity: 'high', detail: `The title is public and contains a private name: ${inTitle[0]}.` });
   else if (hasPersonalCue(title)) flags.push({ code: 'personal-in-title', severity: 'high', detail: 'The title is public and touches on a personal matter.' });
-  return { summary: { lines: lines.length, blocks: out.length, sealed, needsAttention, checked: !!source.checked }, blocks: out, flags, highlights: shownFirst(source.highlights, blocks), showOwners: source.showOwners !== false };
+  return { basis: given ? 'minutes' : 'transcript', summary: { lines: lines.length, blocks: out.length, sealed, needsAttention, checked: !!source.checked }, blocks: out, flags, highlights: shownFirst(source.highlights, blocks), showOwners: source.showOwners !== false };
 }
 
 /** Split review text for rendering: [{text, start, end} | {sealId, start, end}] (offsets as `seal` decisions need them). */

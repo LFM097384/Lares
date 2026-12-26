@@ -37,6 +37,7 @@ export function safeError(e) {
 
 /** The steps of the progress list, in order. The names follow what the pipeline really does; see stageOf(). */
 export const STEPS = ['names', 'write', 'check', 'privacy', 'recheck', 'seal'];
+const STEPS_OF = { minutes: ['names', 'privacy', 'recheck', 'seal'] }; // minutes that exist already are not written again
 /**
  * Which step a model call belongs to, told from the opening words of its system prompt (ember/seal/minutes.mjs,
  * from-transcript.mjs, ember/core/gate) or, where the transcript comes first, of the task after it. The pipeline itself reports only its start and end; a prompt nobody recognises
@@ -44,8 +45,8 @@ export const STEPS = ['names', 'write', 'check', 'privacy', 'recheck', 'seal'];
  */
 export const stageOf = (system) => (/^You write the minutes of a meeting/.test(system) ? 'write'
   : /^You (?:check that the minutes of a meeting are complete|are the strictest reader of the minutes|get the numbered transcript LINES of a meeting)/.test(system) ? 'check'
-    : /^You (?:are a red-team re-identification analyst|prepare sealed meeting minutes)/.test(system) ? 'privacy'
-      : /^You audit meeting minutes/.test(system) ? 'recheck' : null);
+    : /^You (?:are a red-team re-identification analyst|prepare sealed meeting minutes|prepare minutes that another AI wrote)/.test(system) ? 'privacy'
+      : /^You (?:audit meeting minutes|are the last reader before minutes)/.test(system) ? 'recheck' : null);
 const taskOf = (messages) => stageOf(String(messages?.[0]?.content ?? '')) || stageOf(String(messages?.at(-1)?.content ?? '').split('\n=== YOUR TASK ===\n')[1] || '');
 const watched = (gate, onStage) => gate && { ...gate, chat: (messages, opts) => { const s = taskOf(messages); if (s) onStage(s); return gate.chat(messages, opts); } };
 
@@ -144,7 +145,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   async function publish(m, user, b) {
     const no = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
     if (!isLinks(m) || !['review', 'ready'].includes(m.status)) return no(409, 'not_in_review');
-    const { source, decisions = [], recipients = [] } = b || {};
+    const { source, decisions = [], recipients = [], split = null } = b || {};
     if (!source || typeof source !== 'object') return no(400, 'bad_source');
     if (await sourceDigest(source) !== m.sourceDigest) return no(409, 'source_mismatch');
     if (!Array.isArray(decisions) || decisions.length > (pub?.limits.decisions ?? 5000)) return no(400, 'bad_decision', { code: 'bad_decisions', index: null });
@@ -152,6 +153,10 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     try { reviewed = seal.applyReview(source, decisions); }
     catch (e) { if (e instanceof seal.ReviewError) return no(400, 'bad_decision', { code: e.code, index: e.index }); throw e; }
     if (!reviewed.items.length) return no(400, 'nothing_to_publish');
+    // two questions only the organiser can answer: were these really one meeting, and may a remark about a person go out?
+    if (m.splitOpen && split !== 'one') return no(409, 'split_open', { count: m.splitOpen });
+    const remarks = reviewed.items.filter((x) => x.remark).map((x) => x.id);
+    if (remarks.length) return no(409, 'remarks_open', { blocks: remarks });
     // recipients: {label|null, pub}. label = a speaker label of this meeting (gets the attributions), null = was there, did not speak
     if (!Array.isArray(recipients) || recipients.length > (pub?.limits.recipients ?? 200)) return no(400, 'bad_recipient', { code: 'bad_list', index: null });
     const me = pubOf(user), labels = new Set(), seenKeys = new Set(), clean = [];
@@ -178,7 +183,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     store.saveArtefact(m.id, artefact);
     store.saveDraft(m.id, draft);
     Object.assign(m, { status: 'ready', revision, version: revision, recipientCount: clean.length, tally: tally(artefact.blocks), sealedAt: new Date().toISOString() });
-    m.publishedAt ||= m.sealedAt;
+    m.publishedAt ||= m.sealedAt; delete m.splitOpen;
     store.saveMeeting(m);
     log(`meeting ${tag(m.id)} published, revision ${revision}`);
     return { status: 200, body: { meetingId: m.id, revision, path: `/v/${m.id}`, publishedAt: m.publishedAt, sealedAt: m.sealedAt, recipients: clean.length, blocks: artefact.blocks.length, seals: artefact.seals.length } };
@@ -199,14 +204,18 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   }
 
   /** Public mode charges the model calls of a meeting to its reservation (server/public.mjs). */
-  const start = (m, lines, label, job) => setImmediate(() => (pub ? pub.run(job, () => processMeeting(m, lines, label, job)) : processMeeting(m, lines, label)));
+  const start = (m, t, job) => startAll([[m, t]], job);
+  /** Several meetings from one recording share one reservation. Each is written from its own lines and knows nothing of the others. */
+  const startAll = (list, job) => setImmediate(() => { const work = async () => { for (const [m, t] of list) await processMeeting(m, t, job); }; return pub ? pub.run(job, work) : work(); });
 
-  async function processMeeting(m, lines, organiserLabel, job = null) {
+  /** t = what the transcript file holds: {lines, organiserLabel, present?, text? (minutes)} */
+  async function processMeeting(m, t, job = null) {
+    const { lines, organiserLabel = null, present = null } = t;
     // forward only: calls of one step overlap with the next one, and going back would look like a fault
     const reach = (name) => {
       const i = m.steps.findIndex((s) => s.name === name), now = m.steps.findIndex((s) => s.state === 'active');
       if (i < 0 || (now >= 0 && i <= now)) return;
-      if (name === 'recheck' && now < STEPS.indexOf('privacy')) return; // the writer has its own second reader
+      if (name === 'recheck' && now < m.steps.findIndex((s) => s.name === 'privacy')) return; // the writer has its own second reader
       m.steps.forEach((s, k) => { s.state = k < i ? 'done' : k === i ? 'active' : 'pending'; });
       store.saveMeeting(m); emit(m);
     };
@@ -216,18 +225,24 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       reach('names');
       await pause();
       const onProgress = (p) => { if (p === 'minutes') reach('write'); };
-      const out = await seal.processTranscript({ lines, title: m.title, date: m.date, lang: m.lang === 'auto' ? null : m.lang, llm: watched(llm.gate, reach), organiserKey: organiserLabel || null, onProgress, onPeek: (e) => peek(m, e), review: isLinks(m) });
+      const lang = m.lang === 'auto' ? null : m.lang;
+      // nobody has said yet whether this was one meeting: look, beside the writing, so that the question can be asked before publishing
+      const looking = m.splitAsk ? seal.suggestSplits({ lines: seal.cleanLines(lines), llm: llm.gate, lang }).catch(() => null) : null;
+      const out = m.input === 'minutes' ? await seal.processMinutes({ text: t.text, title: m.title, date: m.date, lang, llm: watched(llm.gate, reach), organiserKey: organiserLabel, onProgress })
+        : await seal.processTranscript({ lines, title: m.title, date: m.date, lang, also: present || [], llm: watched(llm.gate, reach), organiserKey: organiserLabel || null, onProgress, onPeek: (e) => peek(m, e), review: isLinks(m) });
       if (job?.over) throw new Error('budget'); // some steps fall back to rules when a call fails; minutes written that way must not pass for finished ones
       await pause();
       reach('seal'); await pause();
-      const source = { ...out.source, meta: { ...(out.source.meta || {}), meetingId: m.id, title: m.title, date: m.date } };
+      const found = await looking;
+      const source = { ...out.source, ...(present ? { present } : {}), ...(found?.cuts.length ? { splits: { cuts: found.cuts, mentions: found.mentions } } : {}), meta: { ...(out.source.meta || {}), meetingId: m.id, title: m.title, date: m.date } };
       if (isLinks(m)) {
         // order matters for a crash: encrypted draft, then the status, then the plaintext goes
         await saveDraft(m, { v: 1, source, decisions: [], recipients: [] });
         m.sourceDigest = await sourceDigest(source);
         m.speakerCount = source.speakers.length;
         m.tally = tally(source.items);
-        m.status = 'review'; m.error = null;
+        m.status = 'review'; m.error = null; delete m.splitAsk;
+        if (found?.cuts.length) m.splitOpen = found.cuts.length;
         store.saveMeeting(m);
       } else {
         store.saveSource(m.id, source);
@@ -250,14 +265,15 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   }
 
   // re-run a meeting from its stored transcript (startup recovery / Retry); false when the transcript is gone
+  const stepsFor = (m) => (STEPS_OF[m.input] || STEPS).map((name) => ({ name, state: 'pending' }));
   const plainText = (lines) => lines.map((l) => l.text).join('\n');
   function restart(m, job = null) {
     const t = store.transcript(m.id);
     if (!t?.lines?.length || keys?.missing) return false; // without a key the rules alone would write the minutes, and nobody would know
     m.status = 'processing'; m.error = null;
-    m.steps = STEPS.map((name) => ({ name, state: 'pending' }));
+    m.steps = stepsFor(m);
     store.saveMeeting(m); emit(m);
-    start(m, t.lines, t.organiserLabel || null, job || pub?.resume(plainText(t.lines), priceOf(llm.model)));
+    start(m, t, job || pub?.resume(plainText(t.lines), priceOf(llm.model)));
     return true;
   }
   // startup: plaintext a crash left behind after it was no longer needed
@@ -354,12 +370,19 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     const r = roleOf(m, user);
     return { id: m.id, title: m.title, date: m.date, lang: m.lang, status: m.status, role: r.role, label: r.label, organiser: !!r.organiser,
       flow: isLinks(m) ? 'links' : 'legacy', revision: m.revision || 0, publishedAt: m.publishedAt || null, recipients: m.recipientCount ?? null,
-      speakers: m.speakerCount ?? m.speakers.length, claimed: m.speakers.filter((s) => s.claimedBy).length, createdAt: m.createdAt, expiresAt: expiresAt(m), shared: !!m.shareToken,
+      speakers: m.speakerCount ?? m.speakers.length, claimed: m.speakers.filter((s) => s.claimedBy).length, createdAt: m.createdAt, expiresAt: expiresAt(m), shared: !!m.shareToken, input: m.input || 'transcript', pair: r.organiser ? pairOf(m) : null,
       decisions: tallyOf(m)?.decisions ?? null, todos: tallyOf(m)?.todos ?? null };
+  }
+  /** The other meetings of the same recording. Only ever sent to the organiser. */
+  function pairOf(m) {
+    if (!m.pair) return null;
+    const all = store.meetingIds().map((id) => store.meeting(id)).filter((x) => x?.pair?.group === m.pair.group && x.ownerId === m.ownerId && !expired(x)).sort((a, b) => a.pair.part - b.pair.part);
+    return { part: m.pair.part, of: m.pair.of, level: m.pair.level, meetings: all.map((x) => ({ id: x.id, title: x.title, part: x.pair.part, level: x.pair.level, status: x.status, speakers: x.speakerCount, published: !!x.publishedAt })) };
   }
   function meetingDetail(m, user, origin) {
     const d = { ...meetingSummary(m, user), steps: m.steps, error: m.error || null, version: m.version || 0, sealedAt: m.sealedAt || null };
     if (m.ownerId === user?.id) {
+      d.splitOpen = m.splitOpen || 0;
       const users = store.users;
       d.seatUrl = m.seatToken ? `${origin}/seat/${m.seatToken}` : null;
       d.viewPath = isLinks(m) && m.publishedAt ? `/v/${m.id}` : null;
@@ -390,31 +413,81 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     });
   }
 
-  /** A new meeting from a transcript; the work starts at once in the background. */
+  const no = (status, code) => Object.assign(new Error(code), { status, code });
+  const cleanTitle = (t) => String(t || '').replace(UNSEEN, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  /**
+   * A new meeting; the work starts at once in the background. b:
+   *   transcript | minutes (text another AI wrote), title, date, lang, myLabel
+   *   split: 'one'                                         the organiser says it was one meeting
+   *        | {cuts:[{at, to, who}], mentions?, parts?}     several (ember/seal/audience.mjs; places are sentences of the parsed text)
+   *        | missing                                       nobody was asked: a possible place is looked for and asked about before publishing
+   *   audience: [{at: line | time: seconds, present:[names], title?}]  the same from a participant list, exact; goes before split
+   *   parts: [{title?, myLabel?, present?:[names]}]        per meeting; present = who was there, also those who did not speak
+   */
   function createMeeting(user, b, origin) {
-    const no = (status, code) => Object.assign(new Error(code), { status, code });
     if (keys?.missing) throw no(409, 'key_missing');
-    const long = pub && tooLong(b.transcript); if (long) throw no(413, long);
-    const parsed = parseTranscript(String(b.transcript || ''));
+    const raw = String(b.minutes || b.transcript || ''), long = pub && tooLong(raw); if (long) throw no(413, long);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : new Date().toISOString().slice(0, 10);
+    const base = { title: cleanTitle(b.title) || 'Untitled meeting', date, lang: ['zh', 'en'].includes(b.lang) ? b.lang : 'auto', flow: !pub && ['links', 'legacy'].includes(b.flow) ? b.flow : defaultFlow };
+    if (b.minutes) {
+      const p = seal.parseMinutes(raw);
+      if (!p.items.length) throw no(400, 'empty_transcript');
+      if (pub && (p.people.length > pub.limits.speakers || p.items.length > pub.limits.lines)) throw no(413, 'transcript_too_long');
+      const m = record(user, { ...base, flow: 'links' }, { input: 'minutes', speakerCount: p.people.length });
+      return launch(user, [[m, { text: raw, organiserLabel: p.people.includes(b.myLabel) ? b.myLabel : null, lines: p.items.map((x) => ({ speaker: '', text: x.orig })) }]], raw, origin);
+    }
+    const parsed = parseTranscript(raw);
     if (!parsed.lines.length) throw no(400, 'empty_transcript');
     if (pub && (parsed.speakers.length > pub.limits.speakers || parsed.lines.length > pub.limits.lines)) throw no(413, 'transcript_too_long');
     if (b.labels?.some((l) => !parsed.speakers.includes(l))) throw no(400, 'bad_name'); // a name the transcript format cannot carry
-    const title = String(b.title || '').replace(UNSEEN, '').trim().slice(0, 120) || 'Untitled meeting';
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : new Date().toISOString().slice(0, 10);
-    const lang = ['zh', 'en'].includes(b.lang) ? b.lang : 'auto';
-    const me = parsed.speakers.includes(b.myLabel) ? b.myLabel : null;
-    const flow = !pub && ['links', 'legacy'].includes(b.flow) ? b.flow : defaultFlow, links = flow === 'links';
-    const ok = pub?.admit(user, String(b.transcript), priceOf(llm.model)); if (ok?.error) throw no(ok.status, ok.error);
-    const m = {
-      id: tok(links ? 18 : 9), flow, title, date, lang, ownerId: user.id, status: 'processing', createdAt: new Date().toISOString(), seatToken: links ? null : tok(), shareToken: null,
-      ...(links ? { speakerCount: parsed.speakers.length } : {}), // links flow: no speaker label is ever stored in the clear
-      speakers: links ? [] : parsed.speakers.map((label) => ({ label, token: tok(), claimedBy: label === me ? user.id : null })), attendees: [],
-      steps: STEPS.map((name) => ({ name, state: 'pending' })), format: parsed.format,
-    };
     const lines = parsed.lines.map(({ speaker, text, t }) => ({ speaker, text, t }));
-    try { store.saveMeeting(m); store.saveTranscript(m.id, { lines, organiserLabel: me }); } catch (e) { pub?.jobs.delete(ok.job); throw e; }
-    start(m, lines, me, ok?.job);
-    return meetingDetail(m, user, origin);
+    const several = partsFor(lines, b);
+    if (several) return launch(user, pairRecords(user, base, several, b, parsed.format), raw, origin);
+    const me = parsed.speakers.includes(b.myLabel) ? b.myLabel : null, links = base.flow === 'links';
+    const m = record(user, base, { format: parsed.format, ...(links ? { speakerCount: parsed.speakers.length } : { speakers: parsed.speakers.map((label) => ({ label, token: tok(), claimedBy: label === me ? user.id : null })) }), ...(links && b.split !== 'one' ? { splitAsk: true } : {}) });
+    const present = namesOf(b.audience?.[0]?.present || b.parts?.[0]?.present);
+    return launch(user, [[m, { lines, organiserLabel: me, ...(present ? { present } : {}) }]], raw, origin);
+  }
+  const namesOf = (l) => (Array.isArray(l) ? [...new Set(l.map((n) => String(n ?? '').replace(UNSEEN, '').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 300) : null);
+  /** The meetings in a transcript, by a participant list or by the organiser's cuts; null = one. Throws bad_cut / bad_audience. */
+  function partsFor(lines, b) {
+    let S, cuts, mentions, present = [];
+    if (Array.isArray(b.audience) && b.audience.length > 1) ({ sentences: S, cuts, mentions, present } = seal.cutsFromAudience(lines, b.audience));
+    else if (b.split && typeof b.split === 'object') { S = seal.sentencesOf(lines); ({ cuts, mentions } = b.split); if (!Array.isArray(cuts) || !cuts.length) throw no(400, 'bad_cut'); }
+    else return null;
+    const parts = seal.partsOf(S, cuts, { mentions: Array.isArray(mentions) ? mentions : [] });
+    if (parts.some((p) => !p.lines.length)) throw no(400, 'bad_cut');
+    return parts.map((p, i) => ({ ...p, present: namesOf(present[i]) }));
+  }
+  function record(user, { flow, title, date, lang }, more = {}) { // links flow: no speaker label is ever stored in the clear
+    const links = flow === 'links', m = { id: tok(links ? 18 : 9), flow, title, date, lang, ownerId: user.id, status: 'processing', createdAt: new Date().toISOString(), seatToken: links ? null : tok(), shareToken: null, speakers: [], attendees: [], ...more };
+    m.steps = stepsFor(m); return m;
+  }
+  /** One record per part. Nothing in one of them points to the others except `pair`, which only the organiser is told. */
+  function pairRecords(user, base, parts, b, format) {
+    const group = tok(9), zh = base.lang === 'zh' || (base.lang === 'auto' && /[\u3400-\u9fff]/.test(parts[0].lines[0].text)), given = Array.isArray(b.parts) ? b.parts : (b.split?.parts || b.audience || []);
+    const small = parts.filter((p) => p.level > 0).length; let k = 0;
+    return parts.map((p, i) => {
+      const g = given[i] || {}, tag = p.level > 0 ? (zh ? `（小范围${small > 1 ? ++k : ''}）` : ` (smaller group${small > 1 ? ` ${++k}` : ''})`) : '';
+      const title = cleanTitle(g.title) || `${base.title.slice(0, 120 - tag.length)}${tag}`, mine = [g.myLabel, b.myLabel].find((l) => p.speakers.includes(l)) || null, present = p.present || namesOf(g.present);
+      return [record(user, { ...base, flow: 'links', title }, { format, speakerCount: p.speakers.length, pair: { group, part: i + 1, of: parts.length, level: p.level } }), { lines: p.lines, organiserLabel: mine, ...(present ? { present } : {}) }];
+    });
+  }
+  /** Save the records with their text and start. The answer is the first meeting; `parts` lists all of them. */
+  function launch(user, list, text, origin) {
+    const ok = pub?.admit(user, text, priceOf(llm.model), list.length); if (ok?.error) throw no(ok.status, ok.error);
+    try { for (const [m, t] of list) { store.saveMeeting(m); store.saveTranscript(m.id, t); } }
+    catch (e) { pub?.jobs.delete(ok.job); for (const [m] of list) try { store.removeMeeting(m.id); } catch { /* the first error counts */ } throw e; }
+    startAll(list, ok?.job);
+    return { ...meetingDetail(list[0][0], user, origin), ...(list.length > 1 ? { parts: list.map(([m]) => ({ id: m.id, title: m.title, level: m.pair.level })) } : {}) };
+  }
+  /** Did the audience change? For the import page and the naming page; the organiser sees the lines around every place. */
+  async function lookForSplits(user, transcript, lang) {
+    const parsed = parseTranscript(String(transcript || '')); if (!parsed.lines.length) throw no(400, 'empty_transcript');
+    if (pub && parsed.lines.length > pub.limits.lines) throw no(413, 'transcript_too_long');
+    const paid = pub?.admitAsk(user, Math.min(60_000, String(transcript).length) + 4000, priceOf(llm.model)); // out of today's questions or money: the rules look alone
+    try { const { sentences, cuts, mentions, by } = await seal.suggestSplits({ lines: parsed.lines, llm: paid?.error ? null : llm.gate, lang }); return { sentences: sentences.map((x) => [x.speaker, x.text, x.n]), cuts, mentions, by }; }
+    finally { paid?.done?.(); }
   }
 
   async function api(req, res, url, user) {
@@ -523,16 +596,20 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     if (engine && p === '/api/speech' && method === 'GET') return send(res, 200, engine.status()); // shown before the first key is made
     if (!user) return fail(res, 401, 'login_required');
     if (p === '/api/me' && method === 'GET') return send(res, 200, { user: meOf(user) });
-    if (recs && (p === '/api/speech' || p.startsWith('/api/recordings'))) return recordingRoutes({ recs, engine, req, res, url, user, send, body, start: (b) => createMeeting(user, b, origin) });
-    if (pub && method === 'POST' && ['/api/parse', '/api/meetings', '/api/meetings/sample', '/api/ask'].includes(p)) {
+    if (recs && (p === '/api/speech' || p.startsWith('/api/recordings'))) return recordingRoutes({ recs, engine, req, res, url, user, send, body, start: (b) => createMeeting(user, b, origin), look: (text, lang) => lookForSplits(user, text, lang) });
+    if (pub && method === 'POST' && ['/api/parse', '/api/splits', '/api/meetings', '/api/meetings/sample', '/api/ask'].includes(p)) {
       if (!pub.invited(user)) return fail(res, 403, pub.codeOf(user) ? 'code_revoked' : 'code_required');
       if (pub.tooMany(`work:${user.id}`, 120, 10 * 60_000)) return fail(res, 429, 'slow_down');
     }
     if (p === '/api/parse' && method === 'POST') {
       const b = await body(req);
       const long = pub && tooLong(b.transcript); if (long) return fail(res, 413, long);
-      const r = parseTranscript(String(b.transcript || ''));
-      return send(res, 200, { format: r.format, speakers: r.speakers.map((s) => ({ label: s, lines: r.lines.filter((l) => l.speaker === s).length })), lines: r.lines.length, preview: r.lines.slice(0, 6) });
+      const r = parseTranscript(String(b.transcript || '')), mins = seal.looksLikeMinutes(b.transcript);
+      return send(res, 200, { ...(mins.is ? { minutes: { tool: mins.tool } } : {}), format: r.format, speakers: r.speakers.map((s) => ({ label: s, lines: r.lines.filter((l) => l.speaker === s).length })), lines: r.lines.length, preview: r.lines.slice(0, 6) });
+    }
+    if (p === '/api/splits' && method === 'POST') {
+      const b = await body(req), long = pub && tooLong(b.transcript); if (long) return fail(res, 413, long);
+      try { return send(res, 200, await lookForSplits(user, b.transcript, b.lang)); } catch (e) { if (!e.status) throw e; return fail(res, e.status, e.code); }
     }
     if (p === '/api/meetings' && method === 'GET') {
       const meetings = store.meetingIds().map((id) => store.meeting(id)).filter((m) => m && !expired(m) && involved(m, user)).map((m) => meetingSummary(m, user)).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -599,6 +676,25 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
           return send(res, r.status, r.body);
         });
       }
+      if (sub === '/split' && method === 'POST' && isOwner) { // answered during the review, or after publishing: {answer:'one'} | {source, split|audience, parts}
+        const b = await body(req, MAX_PUBLISH);
+        return serial(m.id, async () => {
+          if (!here(m)) return fail(res, 404, 'not_found');
+          if (!isLinks(m) || m.input === 'minutes' || !['review', 'ready'].includes(m.status)) return fail(res, 409, 'not_in_review');
+          if (b.answer === 'one') { delete m.splitOpen; store.saveMeeting(m); return send(res, 200, meetingDetail(m, user, origin)); }
+          if (!b.source || typeof b.source !== 'object') return fail(res, 400, 'bad_source');
+          if (await sourceDigest(b.source) !== m.sourceDigest) return fail(res, 409, 'source_mismatch');
+          if (!b.source.lines?.length) return fail(res, 409, 'no_transcript');
+          try {
+            if (keys?.missing) throw no(409, 'key_missing');
+            const parts = partsFor(b.source.lines, b); if (!parts) throw no(400, 'bad_cut');
+            // written again from the start, each from its own lines: the minutes of the whole know both halves. The old meeting and its links go.
+            const made = launch(user, pairRecords(user, { title: m.title, date: m.date, lang: m.lang }, parts, { ...b, myLabel: b.myLabel ?? b.source.organiserKey }, m.format), plainText(b.source.lines), origin);
+            erase(m); log(`meeting ${tag(m.id)} split into ${parts.length}`);
+            return send(res, 201, made);
+          } catch (e) { if (!e.status) throw e; return fail(res, e.status, e.code); }
+        });
+      }
       if (sub === '/convert' && method === 'POST' && isOwner) {
         return serial(m.id, async () => {
           if (isLinks(m) || m.status !== 'ready' || !store.source(m.id)) return fail(res, 409, 'not_convertible');
@@ -641,7 +737,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
         if (keys?.missing) return fail(res, 409, 'key_missing');
         const kept = pub && store.transcript(m.id);
         if (pub && !kept?.lines?.length) return fail(res, 409, 'no_transcript');
-        const ok = pub?.admit(user, plainText(kept.lines), priceOf(llm.model)); if (ok?.error) return fail(res, ok.status, ok.error);
+        const ok = pub?.admit(user, kept.text || plainText(kept.lines), priceOf(llm.model)); if (ok?.error) return fail(res, ok.status, ok.error);
         if (!restart(m, ok?.job)) return fail(res, 409, 'no_transcript');
         return send(res, 200, meetingDetail(m, user, origin));
       }
