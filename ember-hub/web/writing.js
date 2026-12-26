@@ -199,15 +199,22 @@ export function screenWriting(id, m, { done, remove }) {
   function setChecked(pid) { const p = points.get(pid); if (!p) return; p.checked = true; p.el.querySelector('.wr-ok').replaceChildren(lineIcon('check'), h('span', { class: 'sr' }, t('wr.ok'))); }
   function setSealed(pid) { const p = points.get(pid); if (!p) return; p.sealed = true; p.el.querySelectorAll('.wgap').forEach((g) => g.classList.add('pressed')); }
 
-  // The seals are pressed further down than most screens reach. Unless somebody is reading, the page goes there once, and back when it is done.
-  let hands = false; const touched = () => { hands = true; };
+  // Most of a long meeting is written below the edge of the screen. Unless somebody is reading, the page follows the pen: to a point
+  // that is new or corrected, not more often than every second and a half, and back to the top at the end. One scroll, key or click
+  // and it stays where the reader puts it.
+  let hands = false, looked = 0, strayed = false; const touched = () => { hands = true; };
+  /** → true when the page had to move for it. */
+  function look(el, every = 1500) {
+    if (hands || calm() || !el?.isConnected || performance.now() - looked < every) return false;
+    const r = el.getBoundingClientRect(); if (r.top > 70 && r.bottom < innerHeight - 100) return false;
+    looked = performance.now(); strayed = true; scrollTo({ top: Math.max(0, scrollY + r.top - innerHeight * 0.42), behavior: 'smooth' }); return true;
+  }
   for (const k of ['wheel', 'touchmove', 'keydown', 'pointerdown']) addEventListener(k, touched, { passive: true, once: true });
   let shown = false;
   async function showSeals() {
     if (shown || hands || calm()) return; shown = true;
     const first = [...points.values()].map((p) => p.el).filter((e) => e.querySelector('.wgap')).map((e) => e.closest('.topic')).sort((a, b) => a.offsetTop - b.offsetTop)[0];
-    const top = first?.getBoundingClientRect().top; if (!first || (top > 0 && first.getBoundingClientRect().bottom < innerHeight - 90)) return;
-    scrollTo({ top: scrollY + top - innerHeight * 0.32, behavior: 'smooth' }); await wait(P.status === 'processing' ? 620 : 380);
+    if (first && look(first, 0)) await wait(P.status === 'processing' ? 620 : 380);
   }
   // Events come in bursts (a whole chunk of the meeting at once). They are set down one by one; the page is never more than a few seconds behind.
   const COST = { point: 190, topics: 420, gone: 60, checked: 45, sealed: 240, names: 0 };
@@ -222,7 +229,7 @@ export function screenWriting(id, m, { done, remove }) {
       else {
         if ((e.what === 'topics' || e.what === 'point') && !moved) await clearSheet();
         if (e.what === 'sealed') await showSeals();
-        if (e.what === 'topics') setTopics(e.topics); else if (e.what === 'point') setPoint(e); else if (e.what === 'gone') setGone(e.id); else if (e.what === 'checked') setChecked(e.id); else if (e.what === 'sealed') setSealed(e.id);
+        if (e.what === 'topics') setTopics(e.topics); else if (e.what === 'point') { const old = points.get(e.id); if (old && old.text !== e.text && look(old.el, 600)) await wait(560); setPoint(e); look(points.get(e.id)?.el); } else if (e.what === 'gone') setGone(e.id); else if (e.what === 'checked') setChecked(e.id); else if (e.what === 'sealed') setSealed(e.id);
       }
       drawNow();
       const limit = P.status === 'processing' ? 4500 : 650, // when the page is ready it is not kept waiting for long; one touch and it is not kept at all
@@ -238,7 +245,7 @@ export function screenWriting(id, m, { done, remove }) {
     if (finishing || queue.length || pumping || !root.isConnected) return; finishing = true;
     try { sessionStorage.removeItem(`eh.w.${id}`); } catch { /* */ }
     if (points.size && !calm() && !hands) await wait(360); // the last seal is still being pressed
-    if (shown && !hands && root.isConnected) { scrollTo({ top: 0, behavior: 'smooth' }); await wait(420); }
+    if (strayed && !hands && root.isConnected) { scrollTo({ top: 0, behavior: 'smooth' }); await wait(420); }
     if (!root.isConnected) return;
     sr.textContent = t('wr.ready');
     const keep = scrollY > 40 ? [...minutes.querySelectorAll(PLACE)].find((e) => e.getBoundingClientRect().top > 70) : null; // they are reading further down: stay there

@@ -6,7 +6,7 @@ import { t, getLang } from './i18n.js';
 export const miniOffered = () => 'documentPictureInPicture' in window;
 /** openMini({rec, clock, level, onpause, onfinish}) → a function that closes it. Needs a click. */
 export async function openMini({ rec, clock, level, onpause, onfinish, onclose }) {
-  const w = await documentPictureInPicture.requestWindow({ width: 300, height: 168 }), d = w.document;
+  const w = await documentPictureInPicture.requestWindow({ width: 300, height: 140 }), d = w.document;
   d.documentElement.lang = getLang() === 'zh' ? 'zh-CN' : 'en'; d.documentElement.dataset.theme = document.documentElement.dataset.theme; d.title = t('rec.on');
   d.head.append(Object.assign(d.createElement('link'), { rel: 'stylesheet', href: new URL('/style.css', location.origin).href }));
   const time = h('div', { class: 'rec-time', role: 'timer' }), dot = h('span', { class: 'rec-dot' }), bars = Array.from({ length: rec.channels }, () => h('i'));
