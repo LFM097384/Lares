@@ -854,5 +854,5 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   });
 
   const listen = (port = 4180, host = '127.0.0.1') => new Promise((r, no) => { server.once('error', no); server.listen(...(typeof port === 'string' ? [port] : [port, host]), () => r(server.address().port ?? port)); }); // a string is a unix socket
-  return { server, store, ember, reseal, pub, sweep, listen, recs, engine, close: async () => { clearInterval(sweeper); await attend?.close(); engine?.close(); await recs?.close(); return new Promise((r) => { for (const set of listeners.values()) for (const s of set) s.end(); server.closeAllConnections?.(); server.close(() => r()); }); } };
+  return { server, store, ember, reseal, pub, sweep, listen, recs, engine, attend, close: async () => { clearInterval(sweeper); await attend?.close(); engine?.close(); await recs?.close(); return new Promise((r) => { for (const set of listeners.values()) for (const s of set) s.end(); server.closeAllConnections?.(); server.close(() => r()); }); } };
 }

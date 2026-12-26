@@ -63,6 +63,7 @@ export class JitsiBrowserBridge {
       // LocalNetworkAccessChecks:page.route 伪造的页面没有「地址空间」,新版 Chromium 会把它到 localhost 服务器的 WS 当作跨网络访问拦掉
       const args = ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights'];
       if (this.fakeAudioWav) args.push('--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${this.fakeAudioWav}`);
+      args.push(...String(process.env.EMBER_CHROMIUM_ARGS ?? '').split(' ').filter(Boolean)); // tests on one computer: --allow-loopback-in-peer-connection
       this.browser = await launchChromium({ headless: this.headless, args });
       this.ownBrowser = true;
     }

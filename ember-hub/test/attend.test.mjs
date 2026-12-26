@@ -13,7 +13,7 @@ import { openBox } from '../../ember/seal/box.mjs';
 function engineWithMemory(o) { const e = stubEngine(o), v = e.voices, out = new Map(); e.voices = async (j) => { const from = out.get(j.rec) || 0, m = (await v(j)).masks; out.set(j.rec, Math.max(from, m.length)); return { from, masks: m.subarray(from) }; }; return e; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class Room extends EventEmitter {
-  constructor(o, facts) { super(); this.o = o; this.facts = { chat: true, captions: true, audio: false, people: true, ...facts }; this.said = []; this.muted = false; this.left = 0; this.joins = 0; }
+  constructor(o, facts) { super(); this.o = o; this.facts = { chat: true, captions: true, audio: false, people: true, exact: false, ...facts }; this.said = []; this.muted = false; this.left = 0; this.joins = 0; }
   async join() { this.joins++; this.emit('state', 'lobby'); await new Promise((ok, no) => { this.admit = ok; this.refuse = (code) => no(Object.assign(new Error(code), { code })); }); }
   quiet(on) { this.muted = on; }
   async say(t) { this.said.push(t); return true; }
@@ -22,8 +22,8 @@ class Room extends EventEmitter {
   cap(name, text) { if (!this.muted) this.emit('said', { name, text, at: Date.now() }); }
   chat(name, text) { this.emit('chat', { name, text }); }
 }
-const LINK = 'https://meeting.tencent.com/dm/AbCdEfGh1234', INVITE = `Ana 邀请您参加腾讯会议\n会议主题：Budget round\n会议时间：2026/12/28 10:00-11:00 (GMT+08:00)\n${LINK}\n#腾讯会议：123-456-789`;
-async function hub(t, { facts, waits = {}, engine = engineWithMemory(), llm, dataDir, platform = 'tencent' } = {}) {
+const LINK = 'https://teams.live.com/meet/9312345678901?p=Ab12', INVITE = `Topic: Budget round\nTime: Dec 28, 2026 10:00 AM Beijing\n${LINK}`;
+async function hub(t, { facts, waits = {}, engine = engineWithMemory(), llm, dataDir, } = {}) {
   const rooms = [], logs = [];
   const { createHub } = await import('../server/app.mjs'), { makeLLM } = await import('../server/llm.mjs'), dir = dataDir || tempDir('ember-attend-');
   const make = async () => { const h = await createHub({ dataDir: dir, llm: llm || makeLLM({ mode: 'mock' }), engine, log: (s) => logs.push(s), attendOpts: { makeRoom: (o) => { const r = new Room(o, facts); rooms.push(r); return r; }, waits: { tick: 40, plan: 60, ...waits }, earStep: 16000 } }); return { h, base: `http://127.0.0.1:${await h.listen(0)}` }; };
@@ -40,7 +40,7 @@ test('reading what was pasted: an invitation, a bare address, nothing', async (t
   const x = await hub(t);
   assert.equal((await x.c.call('/api/config')).data.attend, true);
   const r = (await x.c.call('/api/attend/read', { method: 'POST', body: { text: INVITE } })).data.found;
-  assert.deepEqual([r.platform, r.title, r.start, r.code, r.password], ['tencent', 'Budget round', '2026-12-28T02:00:00.000Z', '123456789', false]);
+  assert.deepEqual([r.platform, r.title, r.start, r.code, r.password], ['teams', 'Budget round', '2026-12-28T02:00:00.000Z', null, true]);
   assert.equal((await x.c.call('/api/attend/read', { method: 'POST', body: { text: 'see you tomorrow' } })).data.why, 'no_link');
   const bad = await x.c.call('/api/attend', { method: 'POST', body: { text: 'see you' } }); assert.equal(bad.status, 400);
   assert.equal((await client('http://127.0.0.1:' + x.h().server.address().port).call('/api/attend')).status, 401);

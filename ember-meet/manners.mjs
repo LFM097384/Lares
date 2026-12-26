@@ -30,6 +30,7 @@ const T = {
     apart: '好，从现在起另记一份，和前面那场分开。',
     bye: '好，我走了。刚才记下的会写成纪要，先给召集会议的人看。',
     help: '我在记会议纪要，不保留录音。可以发「Ember 暂停」「Ember 继续」「Ember 离开」，也可以问我会上说过的事，比如「Ember 刚才定了哪天？」',
+    deaf: '我听不到这场会的声音，所以现在什么都没记下来。请召集会议的人改用别的办法记录。',
     unknown: '到现在为止，会上没说到这个。', cannot: '这个我现在答不上来。', nothing: '我还没记下什么。',
   },
   en: {
@@ -42,6 +43,7 @@ const T = {
     apart: "OK, from now on I'm keeping separate notes, apart from the meeting before.",
     bye: "OK, I'm leaving. What I have so far becomes minutes, and whoever called the meeting sees them first.",
     help: 'I take the minutes and keep no audio. You can type "Ember pause", "Ember resume" or "Ember leave", or ask about something said here, like "Ember, which day did we settle on?"',
+    deaf: "I can't hear this meeting, so nothing is being noted. Whoever called it will need another way to keep a record.",
     unknown: "That hasn't come up in this meeting so far.", cannot: "I can't answer that right now.", nothing: "I haven't noted anything yet.",
   },
 };
