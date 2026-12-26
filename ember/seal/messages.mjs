@@ -17,7 +17,8 @@ export function digestOf(blocks, highlights = []) {
   const lead = highlights.map((id) => byId.get(id)).filter((b) => b && b.kind !== 'todo'); // tasks have a list of their own
   const more = open.filter((b) => b.kind === 'decision' && !lead.includes(b));
   // a point with a hole in it is no highlight as long as there are others
-  const best = [...lead, ...more], points = [...best.filter((b) => !said(b).includes(HIDDEN)), ...best.filter((b) => said(b).includes(HIDDEN))].slice(0, 3);
+  const plain = lead.length + more.length ? [] : open.filter((b) => b.kind === 'fact').slice(0, 3); // nothing was decided: what was reported
+  const best = [...lead, ...more, ...plain], points = [...best.filter((b) => !said(b).includes(HIDDEN)), ...best.filter((b) => said(b).includes(HIDDEN))].slice(0, 3);
   const order = new Map(open.map((b, i) => [b, i]));
   return { points: points.sort((a, b) => order.get(a) - order.get(b)).map(said), decisions: open.filter((b) => b.kind === 'decision').map(said), todos: todos.map((b) => ({ text: said(b), owners: b.owners || [] })) };
 }

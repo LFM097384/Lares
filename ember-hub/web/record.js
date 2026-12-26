@@ -200,17 +200,18 @@ async function naming(id, { go }) {
   const my = ++seq; let d; try { d = await api(`/api/recordings/${id}/naming`); } catch (e) { view.replaceChildren(h('div', { class: 'narrow' }, errorBanner(e))); return; }
   if (my !== seq) return;
   const lines = d.lines, zh = lines.filter((l) => /[一-鿿]/.test(l.text)).length > lines.length / 2, call = d.mode === 'call';
+  let places = null; // split.js: a changed name makes its question stale
   let edits = d.edits, audio = d.audio, open = null, timer;
   if (call && !edits.names.me && S.user && S.user.name !== SILENT_NAME) edits = V.rename(edits, 'me', V.cleanName(myName()));
   const save = () => { clearTimeout(timer); timer = setTimeout(() => api(`/api/recordings/${id}/edits`, { method: 'PUT', body: edits }).catch(() => {}), 400); };
-  const change = (next, msg) => { const before = edits; edits = next; save(); draw(); if (msg) toast(msg, { label: t('nm.undo'), action: () => { edits = before; save(); draw(); } }); };
+  const change = (next, msg) => { const before = edits; edits = next; save(); draw(); places?.reset(); if (msg) toast(msg, { label: t('nm.undo'), action: () => { edits = before; save(); draw(); } }); };
   const list = h('ol', { class: 'voices', id: 'voices' }), brief = h('details', { class: 'brief' }), me = h('select', { class: 'input', id: 'nm-me' });
   let mine = call ? 'me' : '?';
   const label = (v, all) => V.cleanName(edits.names[v.id]) || (v.id === 'me' ? t('nm.me') : t('nm.ph', { n: all.indexOf(v) + 1 }));
 
   function row(v, all) {
     const name = h('input', { class: 'input v-name', value: edits.names[v.id] || '', placeholder: v.id === 'me' ? t('nm.me') : t('nm.ph', { n: all.indexOf(v) + 1 }), maxlength: 40, 'aria-label': `${t('nm.name')} ${all.indexOf(v) + 1}`, autocomplete: 'off', spellcheck: 'false', 'data-voice': v.id });
-    name.oninput = () => { edits = V.rename(edits, v.id, name.value.trim()); save(); face.replaceWith(face = avatar(label(v, all))); hints.replaceChildren(...suggest()); meOptions(all); };
+    name.oninput = () => { places?.reset(); edits = V.rename(edits, v.id, name.value.trim()); save(); face.replaceWith(face = avatar(label(v, all))); hints.replaceChildren(...suggest()); meOptions(all); };
     name.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { const ins = [...document.querySelectorAll('.v-name')]; (ins[ins.indexOf(name) + 1] || document.getElementById('nm-title'))?.focus(); } };
     const suggest = () => (edits.names[v.id] ? [] : [...new Set(v.lines.length ? (d.hints[v.id] || []) : [])].map((n) => h('button', { class: 'chip', type: 'button', onclick: () => change(V.rename(edits, v.id, n)) }, t('nm.hint', { name: n }))));
     const hints = h('span', { class: 'hints' }, suggest()); let face = avatar(label(v, all));
@@ -248,20 +249,24 @@ async function naming(id, { go }) {
   const title = h('input', { class: 'input', id: 'nm-title', maxlength: 120, value: d.title || tIn(ml, 'nm.defTitle', { day: fmtDate(day, { lang: ml, weekday: false }) }) }), lang = h('select', { class: 'input', id: 'nm-lang' }, h('option', { value: 'auto' }, t('new.langAuto')), h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English'));
   const err = h('div', { class: 'small err-text', role: 'alert' }), sound = h('p', { class: 'small', id: 'nm-sound' });
   const soundNote = () => sound.replaceChildren(audio ? h('button', { class: 'link small quiet', type: 'button', id: 'nm-delaudio', onclick: async () => { if (!confirm(t('nm.delAudioQ'))) return; player.pause(); player.removeAttribute('src'); try { await api(`/api/recordings/${id}/audio`, { method: 'DELETE' }); await rec.forget(id); audio = false; draw(); soundNote(); toast(t('nm.audioGone')); } catch (e) { err.textContent = t('err.generic', { e: e.message }); } } }, t('nm.delAudio')) : t('nm.noAudio'));
+  const slot = h('div', { id: 'split-slot', hidden: true }), { gate } = await import('./split.js');
+  places = gate({ slot, title: () => title.value, lead: h('p', { class: 'small', id: 'sp-first' }, t('sp.first')), look: () => api(`/api/recordings/${id}/splits`, { method: 'POST', body: { edits, lang: lang.value } }) });
+  const mark = h('button', { class: 'link small', type: 'button', id: 'split-mark', onclick: async () => { err.textContent = ''; try { await places.mark(); mark.hidden = true; } catch (e) { err.textContent = t('err.generic', { e: e.message }); } } }, t('sp.manual'));
   const ok = h('button', { class: 'btn primary lg', type: 'button', id: 'nm-go', onclick: async () => {
     err.textContent = ''; if (!title.value.trim()) { err.textContent = t('nm.untitled'); title.focus(); return; }
     if (mine === '?') { err.textContent = t('new.needMe'); me.focus(); return; }
-    ok.disabled = true; ok.textContent = t('nm.going'); clearTimeout(timer); player.pause(); player.removeAttribute('src');
+    ok.disabled = true; ok.textContent = t(slot.hidden ? 'sp.look' : 'nm.going'); clearTimeout(timer); player.pause(); player.removeAttribute('src');
     try {
-      const m = await api(`/api/recordings/${id}/confirm`, { method: 'POST', body: { title: title.value, date: day, lang: lang.value, me: mine || null, edits } });
+      const answer = await places.check(); if (!answer) { ok.disabled = false; ok.textContent = t('sp.go'); mark.hidden = true; return; } ok.textContent = t('nm.going');
+      const m = await api(`/api/recordings/${id}/confirm`, { method: 'POST', body: { title: title.value, date: day, lang: lang.value, me: mine || null, edits, ...answer } });
       await rec.forget(id); if (!m.audioDeleted) toast(t('nm.keptAudio'), { ms: 8000 }); go(`/m/${m.id}`);
-    } catch (e) { err.textContent = e.code === 'bad_name' ? t('nm.badName') : t('err.generic', { e: e.message }); ok.disabled = false; ok.textContent = t('nm.go'); }
+    } catch (e) { err.textContent = e.code === 'bad_name' ? t('nm.badName') : e.plain ? e.message : t('err.generic', { e: e.message }); ok.disabled = false; ok.textContent = t('nm.go'); }
   } }, t('nm.go'));
   soundNote();
   view.replaceChildren(h('div', { class: 'naming stack', id: 'naming' }, h('div', {}, h('h1', {}, t('nm.h')), h('p', { class: 'lead', style: 'margin-bottom:0' }, t('nm.lead'))),
     new Set(lines.map((l) => l.voice)).size >= (call ? 9 : 8) ? h('div', { class: 'banner' }, t('nm.eight')) : null, left, list, brief,
     h('section', { class: 'panel stack' }, h('h2', {}, t('nm.titleH')), h('div', { class: call ? '' : 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'nm-title' }, t('new.mtitle')), title, h('p', { class: 'small muted hint' }, t('new.titleHint'))), call ? null : h('div', {}, h('label', { class: 'field', for: 'nm-me' }, t('new.me')), me, h('p', { class: 'small muted hint' }, t('new.meHint')))),
       h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'nm-lang' }, t('new.lang')), lang)),
-      h('div', { class: 'row' }, ok, err), h('p', { class: 'small muted' }, t('nm.after')), sound, h('p', {}, discardButton(leave)))));
+      slot, h('div', { class: 'row' }, ok, mark, err), h('p', { class: 'small muted' }, t('nm.after')), sound, h('p', {}, discardButton(leave)))));
   draw();
 }

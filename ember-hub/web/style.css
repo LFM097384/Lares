@@ -96,7 +96,7 @@ label.field { display: block; font-size: 13.5px; font-weight: 600; margin-bottom
 .input { width: 100%; height: 42px; padding: 0 12px; border-radius: 3px; border: 1px solid var(--line-2); background: var(--sheet); }
 .input::placeholder, .composer input::placeholder { color: var(--muted); opacity: 1; }
 .input:focus-visible { outline-offset: 0; }
-textarea.input.filled:not(:focus) { min-height: 0; height: 96px; }
+textarea.input.filled.away { min-height: 0; height: 96px; }
 textarea.input { height: auto; min-height: 190px; padding: 12px; font: 13.5px/1.6 var(--mono); resize: vertical; display: block; }
 .grid-3 { display: grid; grid-template-columns: 1.7fr 1fr 1.15fr; gap: 14px; }
 .badge { font-size: 13px; color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; }
@@ -695,3 +695,19 @@ textarea.rv-ta { min-height: 84px; font: 400 16px/1.6 var(--serif); field-sizing
 
 @media print { .front { border-bottom: 1px solid #999; } .fr-rest, .wr-bar, .ra-tabs, .plate, .cover { display: none !important; } .fr-list li { font-size: 13pt; } }
 @media (prefers-reduced-motion: reduce) { .wr-rail .active i { animation: none !important; } }
+
+/* ---------- one recording, two meetings; finished minutes; the group message (split.js, paste-minutes.js, send.js) ---------- */
+.split { display: grid; gap: 18px; } .split .sp-card { border: 1px solid var(--line-2); padding: 16px 18px; background: var(--sheet); display: grid; gap: 8px; justify-items: start; } .split h3 { margin: 0; font-size: 18px; } .split p { margin: 0; }
+.split.ask { margin: 22px 0; padding: 18px; background: var(--sunk); } .split.ask h2 { margin: 0; }
+.sp-lines { list-style: none; margin: 0; padding: 0; width: 100%; border-block: 1px solid var(--line); } .sp-lines.all { max-height: 46vh; overflow: auto; }
+.sp-lines button { display: grid; grid-template-columns: minmax(56px, 92px) minmax(0, 1fr); gap: 12px; width: 100%; padding: 6px 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 14.5px; line-height: 1.55; text-align: left; cursor: pointer; }
+.sp-lines button:disabled { cursor: default; } .sp-lines button:not(:disabled):hover, .sp-lines button:focus-visible { background: var(--sunk); } .sp-lines b { font-weight: 600; overflow-wrap: anywhere; }
+.sp-x { color: var(--muted); } .sp-x button span { text-decoration: line-through; text-decoration-color: var(--line-2); } .sp-lines .said button { color: var(--muted); }
+.sp-b { box-shadow: inset 3px 0 var(--wax); } .sp-mark { display: block; padding: 7px 10px 2px; font-size: 12.5px; font-weight: 600; color: var(--muted); border-top: 1px dashed var(--line-2); } .sp-b .sp-mark { color: var(--wax); border-top: 2px solid var(--wax); }
+.sp-card.one .sp-lines { opacity: .6; } .sp-mentions ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+.sp-who { display: grid; gap: 8px; } .sp-ticks { display: flex; flex-wrap: wrap; gap: 6px 18px; } .sp-ticks label, .sp-join { display: inline-flex; gap: 6px; align-items: center; min-height: 30px; } .sp-who .input { max-width: 320px; }
+.pair { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; padding: 10px 0; margin: 0 0 14px; border-block: 1px solid var(--line); } .pair .on { font-weight: 600; }
+.mi p { margin: 6px 0; } .mi-check { color: var(--err); } .mi-remarks { margin: 14px 0 0; padding: 14px 16px; background: var(--err-soft); display: grid; gap: 10px; } .mi-remarks ul { list-style: none; margin: 0; padding: 0; } .mi-remarks li { padding: 8px 0; border-top: 1px solid var(--line-2); } .mi-remarks .link { text-align: left; white-space: normal; } .mi-remarks .row { margin-top: 6px; }
+.sh-group { margin: 26px 0; display: grid; gap: 12px; justify-items: start; } .sh-group h2, .sh-group p, .sh-group .sh-msg { margin: 0; } .sh-group .sh-msg, .sd-mail { width: 100%; } .sd-names { display: flex; gap: 10px; align-items: flex-start; } .sd-names input { margin-top: 5px; } .sd-names .small { display: block; } .sd-mail > * { margin: 10px 0 0; }
+.sp-answer .btn.primary[aria-pressed="true"] { background: var(--ember); border-color: var(--ember); }
+.rv-above:empty { display: none; } .rv-above { max-width: 760px; margin-bottom: 18px; }

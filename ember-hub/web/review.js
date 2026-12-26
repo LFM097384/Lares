@@ -5,7 +5,8 @@ import { h } from './dom.js';
 import { sealMark } from './marks.js';
 import { topicLabel, kindLabel, groupByTopic, KIND_ORDER, isRoomTopic } from './minutes.js';
 import { view, api, toast, hush, fmtDate, backLink, errorBanner } from './core.js';
-import { loadDraft, review } from './draft.js';
+import { loadDraft, review, split, pasted } from './draft.js';
+import './use-strings.js';
 import { reader, readersOf, peopleTabs, readingOf, turning } from './readas.js';
 
 const reviewParts = (x) => review.reviewParts(x);
@@ -162,7 +163,7 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
     if (context) for (const i of hit) for (let k = i - 1; k <= i + 3; k++) if (k >= 0 && k < D.source.lines.length) show.add(k);
     const idx = [...show].sort((a, z) => a - z);
     return h('div', {}, h('ul', { class: 'quotes', id: 'quotes' }, idx.map((i, k) => [k && idx[k - 1] !== i - 1 ? h('li', { class: 'gap', 'aria-hidden': 'true' }, '···') : null,
-      h('li', { class: hit.has(i) ? 'hit' : 'near' }, h('b', {}, D.source.lines[i].speaker), h('span', {}, D.source.lines[i].text))])),
+      h('li', { class: hit.has(i) ? 'hit' : 'near' }, D.source.lines[i].speaker ? h('b', {}, D.source.lines[i].speaker) : null, h('span', {}, D.source.lines[i].text))])),
     h('button', { class: 'link small', type: 'button', id: 'context', 'aria-expanded': String(context), onclick: () => { context = !context; repanel('#context'); } }, t(context ? 'rv.contextLess' : 'rv.context')));
   }
   function sealsOf(b) {
@@ -179,7 +180,7 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
     if (note?.bid === b.id) box.append(h('div', { class: 'banner rv-note', id: 'elsewhere' }, h('p', {}, t('rv.elsewhere', { x: note.words, n: note.n })),
       h('button', { class: 'btn sm', type: 'button', id: 'seal-elsewhere', onclick: () => act('seal', elsewhere(R.blocks, note.words), { say: t('rv.done.elsewhere') }) }, t('rv.elsewhereDo'))));
     if (flags.length) box.append(h('ul', { class: 'rv-flags' }, flags.map((f) => h('li', { 'data-flag': f.code }, say(f)))));
-    box.append(h('h3', { class: 'label' }, t('rv.lines')), quotes(b));
+    box.append(h('h3', { class: 'label' }, t(R.basis === 'minutes' ? 'mi.orig' : 'rv.lines')), quotes(b));
     const s = sealsOf(b); if (s) box.append(s);
     const o = ownersOf(b); if (o) box.append(o);
     if (isRoomTopic(b.topic) && !whole) { // 从「会内事项」里公开出来的一条:标题不再合适,让它回到该去的议题
@@ -297,7 +298,7 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
       h('button', { class: 'src-btn', type: 'button', 'data-open': b.id, 'aria-expanded': 'false', 'aria-label': t('rv.openSr', { n: b.evidence.length }), onclick: (e) => { e.stopPropagation(); select(cur === b.id ? null : b.id); } }, t('rv.open')));
   }
   function firstLook() {
-    const list = [...R.flags.map((f) => ({ f, title: true })), ...R.blocks.flatMap((b) => { const f = flagsOf(b).filter((x) => x.severity !== 'low').sort((x, y) => RANK[x.severity] - RANK[y.severity])[0]; return f ? [{ f, b }] : []; })]
+    const list = [...R.flags.map((f) => ({ f, title: true })), ...R.blocks.flatMap((b) => { if (b.remark) return []; const f = flagsOf(b).filter((x) => x.severity !== 'low').sort((x, y) => RANK[x.severity] - RANK[y.severity])[0]; return f ? [{ f, b }] : []; })]
       .sort((x, y) => RANK[x.f.severity] - RANK[y.f.severity]);
     if (!list.length) return null;
     const label = (b) => { const s = reviewParts(b.text).map((p) => (p.sealId ? b.seals.find((x) => x.id === p.sealId)?.plaintext || '' : p.text)).join(''); return s; };
@@ -327,6 +328,9 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg); dlg.showModal(); input.select();
   }
+  /** Nobody has said yet whether this was one meeting: the question, with the lines around the place. */
+  let asking = null; const above = h('div', { class: 'rv-above' });
+  const splitAsk = () => (m.splitOpen ? (asking ||= split.askAgain({ id, D, m, go, atOnce: true, onone: async () => { await split.oneMeeting(id, m); draw(); } })) : null);
   const readings = reader(D, m); let turn = 0;
   /** 换个人来读:真的封一遍,再用那个人的钥匙打开。纸不动,只有不一样的地方在动。 */
   async function drawReading(head) {
@@ -351,8 +355,8 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
     const head = () => h('header', { class: 'sheet-h' }, h('div', { class: 'rv-title' }, h('h1', { id: 'mtitle' }, m.title), out ? null : h('button', { class: 'link small', type: 'button', id: 'edit-title', onclick: editTitle }, t('rv.titleEdit'))), h('span', { class: 'sheet-date' }, fmtDate(m.date)));
     paper.classList.toggle('previewing', out);
     if (out) { drawBar(); paper.style.minHeight = ''; drawReading(head); return; }
-    turn++;
-    const notes = h('div', { class: 'rv-notes', id: 'rv-notes' }, h('div', { class: 'rv-warn', id: 'rv-warn' }, h('p', { class: 'who-line' }, t('rv.warn')), h('p', { class: 'aside' }, t('rv.warnHow'))), D.source.lines?.length ? null : h('p', { class: 'aside' }, t('rv.noLinesNote')), firstLook());
+    turn++; above.replaceChildren(...[split.pairStrip(m, '/edit'), splitAsk()].filter(Boolean));
+    const notes = h('div', { class: 'rv-notes', id: 'rv-notes' }, R.basis === 'minutes' ? pasted.reviewNote({ R, act: (d) => act('remarks', d), select: (b) => { select(b); paper.querySelector(`[data-block="${b}"]`)?.scrollIntoView({ block: 'center' }); } }) : h('div', { class: 'rv-warn', id: 'rv-warn' }, h('p', { class: 'who-line' }, t('rv.warn')), h('p', { class: 'aside' }, t('rv.warnHow'))), D.source.lines?.length ? null : h('p', { class: 'aside' }, t('rv.noLinesNote')), firstLook());
     const body = [topList(),
         h('p', { class: 'legend' }, h('span', { class: 'key' }, h('mark', { class: 'rseal' }, sealMark(), h('span', { class: 'ink' }, t('rv.key'))))),
         h('div', { class: 'minutes', id: 'review' }, groupByTopic({ blocks: R.blocks }).map((g) => {
@@ -373,7 +377,7 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
   });
 
   const page = h('div', { class: 'rv' }, backLink(again ? `/m/${id}` : '/library', again ? m.title : t('nav.library')),
-    h('div', { class: 'rv-top' }, h('div', {}, h('h2', { class: 'rv-h' }, t(again ? 'rv.hAgain' : 'rv.h')), h('p', { class: 'muted' }, t(again ? 'rv.leadAgain' : 'rv.lead'))), tabs),
+    above, h('div', { class: 'rv-top' }, h('div', {}, h('h2', { class: 'rv-h' }, t(again ? 'rv.hAgain' : 'rv.h')), h('p', { class: 'muted' }, t(again ? 'rv.leadAgain' : 'rv.lead'))), tabs),
     paper, h('p', { class: 'small rv-del' }, deleteButton(m, go)));
   view.replaceChildren(page, selbar, bar);
   if (wide() && R.blocks.length) cur = groupByTopic({ blocks: R.blocks })[0].blocks.sort((a, z) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(z.kind))[0].id;

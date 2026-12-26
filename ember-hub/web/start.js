@@ -12,6 +12,7 @@ const rise = (el) => { if (el && !calm()) el.animate([{ opacity: 0, transform: '
 
 export async function screenNew({ go }) {
   const { importer, readFile, fromFileName, ACCEPT } = await import('./import.js'); // most visitors only read a link: they never load this
+  const [{ minutesImporter, looksLikeMinutes, otherLink }, { gate }] = await Promise.all([import('./paste-minutes.js'), import('./split.js')]);
   if (location.pathname !== '/new') return;
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const title = h('input', { class: 'input big', id: 'title', placeholder: t('new.mtitlePh'), maxlength: 120, autocomplete: 'off' });
@@ -30,7 +31,12 @@ export async function screenNew({ go }) {
   title.oninput = () => { touched = true; hint.textContent = t('new.titleHint'); }; date.oninput = () => { dated = true; };
   me.onchange = () => { chose = true; };
   const setTitle = (s, guessed = false) => { if (touched) return; title.value = s; hint.textContent = t(guessed && s ? 'st.guessed' : 'new.titleHint'); };
-  const imp = importer({ box: detect, onchange: () => whoIsMe() });
+  const slot = h('div', { id: 'split-slot', hidden: true }); // one recording, two meetings? (split.js)
+  const transcripts = importer({ box: detect, onchange: () => { whoIsMe(); places.reset(); goText(); } }), minutes = minutesImporter({ box: detect, onother: () => { asMinutes = false; preview(); } });
+  let imp = transcripts, asMinutes = null; // null: decided from the text
+  const places = gate({ slot, title: () => title.value, lead: h('p', { class: 'small', id: 'sp-first' }, t('sp.first')), look: () => api('/api/splits', { method: 'POST', body: { transcript: transcripts.result('').transcript, lang: lang.value } }) });
+  const goText = (key) => { go_.textContent = t(key || (imp === minutes ? 'mi.go' : slot.hidden ? 'new.go' : 'sp.go')); mark.hidden = imp === minutes || !slot.hidden; };
+  const mark = h('button', { class: 'link small', type: 'button', id: 'split-mark', onclick: async () => { err.textContent = ''; try { await ensureKey(); await places.mark(); } catch (e) { err.textContent = errText(e); } goText(); } }, t('sp.manual'));
 
   // ---------- the doors ----------
   // First, when the hub offers it (/api/config `attend`): Ember joins the meeting. web/attend.js exports
@@ -40,7 +46,7 @@ export async function screenNew({ go }) {
   const attend = S.config?.attend ? await import('./attend.js').then((m) => m.attendDoor({ go, step }), (e) => { console.warn(e); return null; }) : null;
   const rec = recordDoor({ go, onpick: (mode) => { step(recordStep(mode, { go, back: () => step(null) })); page.querySelector('#rec-start')?.focus({ preventScroll: true }); } });
   const pickBtn = h('button', { class: `btn lg ${rec ? '' : 'primary'}`, type: 'button', id: 'pick', onclick: () => fileIn.click() }, t('new.pick'));
-  const again = h('button', { class: 'link small quiet', type: 'button', id: 'again', hidden: true, onclick: () => { ta.value = ''; fname.hidden = true; preview(); ta.focus(); } }, t('st.other'));
+  const again = h('button', { class: 'link small quiet', type: 'button', id: 'again', hidden: true, onclick: () => { ta.value = ''; asMinutes = null; fname.hidden = true; preview(); ta.focus(); } }, t('st.other'));
   const bring = h('section', { class: 'door bring', id: 'drop', 'aria-labelledby': 'st-bring' }, h('div', { class: 'door-h' }, h('h2', { id: 'st-bring' }, t('st.bring')), again), h('p', { class: 'door-p' }, t('st.bringNote')), fname, h('div', { class: 'door-go' }, pickBtn, h('span', { class: 'small muted' }, t('st.drop'))), ta);
   attend?.classList.add('door', 'attend');
   const doors = h('div', { class: `doors${rec ? '' : ' one'}` }, attend, rec, bring);
@@ -53,7 +59,7 @@ export async function screenNew({ go }) {
     if (page.firstChild !== first[0]) page.replaceChildren(...first);
     fname.textContent = f.name; fname.hidden = false; err.textContent = '';
     let text; try { text = await readFile(f); } catch (e) { ta.value = ''; ta.classList.remove('filled'); brought(false); rest.hidden = false; form.hidden = true; imp.say(e.message); return; }
-    const said = fromFileName(f.name); ta.value = text; preview(said.date, said.title);
+    const said = fromFileName(f.name); ta.value = text; asMinutes = null; preview(said.date, said.title);
   };
   fileIn.onchange = () => { if (fileIn.files[0]) loadFile(fileIn.files[0]); fileIn.value = ''; };
 
@@ -62,20 +68,22 @@ export async function screenNew({ go }) {
   const files = (e) => [...e.dataTransfer?.types || []].includes('Files');
   const on = { dragenter: (e) => { if (files(e)) { e.preventDefault(); veil.hidden = false; } }, dragover: (e) => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; veil.hidden = false; } },
     dragleave: (e) => { if (!e.relatedTarget) veil.hidden = true; }, drop: (e) => { if (!files(e)) return; e.preventDefault(); veil.hidden = true; const f = e.dataTransfer.files[0]; if (f) loadFile(f); },
-    paste: (e) => { const f = e.clipboardData?.files[0], text = e.clipboardData?.getData('text/plain'); if (f && !text) { e.preventDefault(); return loadFile(f); } if (text?.trim() && !/^(TEXTAREA|INPUT)$/.test(e.target.tagName) && !ta.value) { e.preventDefault(); ta.value = text; preview(); } } };
+    paste: (e) => { const f = e.clipboardData?.files[0], text = e.clipboardData?.getData('text/plain'); if (f && !text) { e.preventDefault(); return loadFile(f); } if (text?.trim() && !/^(TEXTAREA|INPUT)$/.test(e.target.tagName) && !ta.value) { e.preventDefault(); ta.value = text; asMinutes = null; preview(); } } };
   const wire = (add) => { for (const [k, fn] of Object.entries(on)) window[add ? 'addEventListener' : 'removeEventListener'](k, guard.get(fn) || guard.set(fn, (e) => (root.isConnected ? fn(e) : wire(false))).get(fn)); };
   const guard = new Map();
 
   // ---------- what was brought ----------
   function preview(named = null, fromName = '') { // named: the date in the file name
-    err.textContent = '';
+    err.textContent = ''; places.reset();
     if (!ta.value.trim()) { rest.hidden = true; speakers = []; imp.clear(); ta.classList.remove('filled'); brought(false); setTitle(''); return; }
-    const P = imp.read(ta.value);
+    imp = asMinutes ?? looksLikeMinutes(ta.value).is ? minutes : transcripts;
+    const P = imp.read(ta.value); goText();
+    if (imp === transcripts && asMinutes === false) detect.append(otherLink(() => { asMinutes = true; preview(); }));
     const heading = /^\uFEFF?\s*#\s+([^\n(（]{2,90})/.exec(ta.value.slice(0, 400))?.[1]?.trim(); // 纯文本第一行的「# 标题」
-    if (heading || fromName) setTitle(heading || fromName); else setTitle(suggestTitle(P.lines, { names: P.speakers }), true);
+    if (imp === minutes && minutes.title()) setTitle(minutes.title()); else if (heading || fromName) setTitle(heading || fromName); else setTitle(suggestTitle(P.lines, { names: P.speakers }), true);
     if (!dated) date.value = named || imp.date() || today;
     whoIsMe(); form.hidden = !imp.ready();
-    rest.hidden = false; ta.classList.add('filled'); brought(true);
+    rest.hidden = false; ta.classList.add('filled'); if (document.activeElement !== ta) ta.classList.add('away'); brought(true);
   }
   function whoIsMe() { // 名字一填好,这里也跟着变
     speakers = imp.speakers();
@@ -83,6 +91,8 @@ export async function screenNew({ go }) {
     me.replaceChildren(h('option', { value: '?', disabled: true, selected: true, hidden: true }, t('new.mePick')), h('option', { value: '' }, t('new.meNone')), ...speakers.map((s) => h('option', { value: s.label }, s.name)));
     const mine = speakers.find((s) => s.label === was) || speakers.find((s) => s.name === S.user?.name); if (mine) me.value = mine.label; else if (was === '') me.value = '';
   }
+  // the box gets smaller when it is left, but only after the click that took the focus away: otherwise that click misses its button
+  ta.onfocus = () => ta.classList.remove('away'); ta.onblur = () => setTimeout(() => { if (document.activeElement !== ta) ta.classList.add('away'); }, 300);
   ta.oninput = () => { clearTimeout(timer); timer = setTimeout(() => preview(), 350); };
   go_.onclick = async () => {
     err.textContent = '';
@@ -93,14 +103,16 @@ export async function screenNew({ go }) {
     go_.disabled = true;
     try {
       await ensureKey();
-      const m = await api('/api/meetings', { method: 'POST', body: { title: title.value, date: date.value, lang: lang.value, ...imp.result(me.value) } });
+      let answer = {};
+      if (imp === transcripts) { if (slot.hidden) goText('sp.look'); answer = await places.check(); if (!answer) { go_.disabled = false; goText(); return; } }
+      const m = await api('/api/meetings', { method: 'POST', body: { title: title.value, date: date.value, lang: lang.value, ...imp.result(me.value), ...answer } });
       go(`/m/${m.id}`);
-    } catch (e) { err.textContent = e.code === 'empty_transcript' ? t('new.noSpeakers') : errText(e); go_.disabled = false; }
+    } catch (e) { err.textContent = e.code === 'empty_transcript' ? t('new.noSpeakers') : errText(e); go_.disabled = false; goText(); }
   };
   const form = h('div', { class: 'stack st-form' },
     h('div', {}, h('label', { class: 'field', for: 'title' }, t('new.mtitle')), title, hint),
     h('div', { class: 'st-row' }, h('div', {}, h('label', { class: 'field', for: 'me-seat' }, t('new.me')), me, h('p', { class: 'small muted hint' }, t('new.meHint'))), h('div', {}, h('label', { class: 'field', for: 'date' }, t('new.date')), date), h('div', {}, h('label', { class: 'field', for: 'mlang' }, t('new.lang')), lang)),
-    h('div', { class: 'row st-go' }, go_, err), h('p', { class: 'small muted', id: 'new-privacy' }, t('new.privacy'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore'))));
+    slot, h('div', { class: 'row st-go' }, go_, mark, err), h('p', { class: 'small muted', id: 'new-privacy' }, t('new.privacy'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore'))));
   rest.append(detect, form);
   const first = [h('header', { class: 'st-h' }, h('h1', {}, t(rec ? 'st.h' : 'new.title')), h('p', { class: 'lead' }, t(offered() ? 'st.lead' : 'new.lead'))), doors, fileIn, rest];
   const page = h('div', { class: 'start' }, first), root = h('div', {}, page, veil);

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { startHub, client, register, waitReady, seal } from './helpers.mjs';
+import { startHub, client, register, waitReady, seal, spy } from './helpers.mjs';
 import { createHub } from '../server/app.mjs';
 import { makeLLM } from '../server/llm.mjs';
 import { SPLITS } from '../../ember/seal/eval/audience/cases.mjs';
@@ -11,16 +11,6 @@ import { SPLITS } from '../../ember/seal/eval/audience/cases.mjs';
 const C = SPLITS.find((c) => c.id === 'zh-layoffs'), SECOND = /裁|补偿|N\+1|嘉兴|股东|沈泽|备用金|小范围|留一下/, FIRST = /展位|样册|投诉十一起|搭建商/;
 const person = async (label) => { const seed = seal.newLinkSeed(), identity = await seal.identityFromSeed(seed); return { identity, recipient: { label, pub: seal.publicIdentity(identity) } }; };
 const openDraft = async (c, me, id) => seal.openBox(me, (await c.call(`/api/meetings/${id}/draft`)).data.box, { context: `draft:${id}` });
-/** A model that turns every long line into a sentence of the minutes, and remembers what it was shown. */
-const spy = () => {
-  const seen = [], answer = (u) => {
-    const task = u.split('\n=== YOUR TASK ===\n')[1] || '', lines = [...u.split('\n=== YOUR TASK ===\n')[0].matchAll(/^(\d+)\. [^:]+: (.*)$/gm)].map((m) => ({ n: +m[1], t: m[2] }));
-    if (task.startsWith('You write the minutes')) return { sections: [{ topic: '讨论', items: lines.filter((l) => l.t.length > 9).map((l) => ({ k: 'fact', t: l.t, l: [l.n], q: [l.t] })) }] };
-    if (task.startsWith('You are the strictest')) return { checks: [...task.matchAll(/^(\d+)\. \[[^\]]*\] .*\(lines (\d+)/gm)].map((m) => ({ i: +m[1], ok: true, k: 'fact', l: [+m[2]], q: [lines[+m[2] - 1].t] })) };
-    return {};
-  };
-  return { seen, llm: { mode: 'x', model: 'x', ask: null, gate: { chat: async (m) => { seen.push(m.map((x) => x.content).join('\n')); return { text: JSON.stringify(answer(m.at(-1).content)), usage: {} }; } } } };
-};
 const filesOf = (dir, id) => readdirSync(path.join(dir, 'meetings')).filter((f) => f.startsWith(id)).map((f) => readFileSync(path.join(dir, 'meetings', f), 'utf8')).join('\n');
 
 test('split at import: two meetings, each written from its own lines only; the first holds no trace of the second', async () => {

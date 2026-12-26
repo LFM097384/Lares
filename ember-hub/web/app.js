@@ -18,6 +18,7 @@ import { screenWriting } from './writing.js';
 import { plate, askContext, questionsFrom, renderAnswer, sourcesOf } from './plate.js';
 import { takeAway } from './export.js';
 import './wow-strings.js';
+import './use-strings.js';
 
 window.emberHubRuns = true; // boot.js: the modules loaded
 mountSprite();
@@ -217,7 +218,7 @@ async function screenLibrary() {
   const card = (m) => h('li', {}, h('a', { class: 'entry', href: `/m/${m.id}`, 'data-link': '', 'data-meeting': m.id },
     h('span', { class: 'd' }, fmtDate(m.date)),
     h('span', { class: 't' }, m.title),
-    h('span', { class: 'foot' }, m.decisions || m.todos ? h('span', { class: 'muted small', 'data-counts': '' }, countsOf(m)) : null, roleBadge(m), m.organiser && m.flow !== 'links' ? h('span', { class: 'muted small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null),
+    h('span', { class: 'foot' }, m.decisions || m.todos ? h('span', { class: 'muted small', 'data-counts': '' }, countsOf(m)) : null, roleBadge(m), m.pair?.meetings.length > 1 ? h('span', { class: 'badge', 'data-pair': m.pair.part }, m.pair.level ? t('sp.badgeSmall') : t('sp.badge', { a: m.pair.part, b: m.pair.of })) : null, m.organiser && m.flow !== 'links' ? h('span', { class: 'muted small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null),
     statusBadge(m.status)));
   const own = meetings.length || S.user || !saved.length, left = await unfinished();
   const slip = meetings.some((m) => m.status === 'ready') || saved.length ? plate() : null;
@@ -255,8 +256,9 @@ async function screenMeeting(id, sub, from = {}) { // from.swapped: the writing 
   if (m.organiser && m.claims?.length) side.append(seatsPanel(m));
   if (m.organiser && !links) side.append(convertBox(m));
   if (m.organiser) side.append(h('p', { class: 'small' }, deleteButton(m, go)), m.expiresAt ? h('p', { class: 'small muted', id: 'm-expires' }, t('sh.expires', { date: fmtDate(m.expiresAt.slice(0, 10), { weekday: null }) })) : '');
-  const pending = h('div');
-  view.replaceChildren(h('div', { class: 'layout' }, h('div', {}, back, pending, tabs, article), side)); landOn(view);
+  const pending = h('div'), pair = h('div');
+  if (m.pair) import('./split.js').then((x) => pair.replaceChildren(x.pairStrip(m) || ''));
+  view.replaceChildren(h('div', { class: 'layout' }, h('div', {}, back, pair, pending, tabs, article), side)); landOn(view);
   if (m.organiser && links) pendingChanges(id, m).then((any) => { if (any && pending.isConnected) pending.replaceChildren(h('div', { class: 'banner', id: 'pending' }, t('m.pending'), ' ', h('a', { href: `/m/${id}/share`, 'data-link': '' }, t('m.pendingGo')))); }).catch((e) => console.warn(e));
 }
 /** 旧会议:可以改成每人一条链接。不催,说清楚会变什么。 */

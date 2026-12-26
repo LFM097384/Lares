@@ -19,7 +19,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export function nameParts(speakers) {
   const out = new Set();
   for (const s of speakers) {
-    if (/^(?:speaker|participant|guest|unknown|发言人|说话人)[\s_-]*\d*$/i.test(s)) continue;
+    if (!s || /^(?:speaker|participant|guest|unknown|发言人|说话人)[\s_-]*\d*$/i.test(s)) continue;
     out.add(s);
     for (const w of s.split(/[\s·.]+/)) if (/^\p{Lu}[\p{L}'’-]{2,}$/u.test(w)) out.add(w);
     if (/^[\u4e00-\u9fff]{3}$/.test(s)) out.add(s.slice(1));
@@ -36,7 +36,7 @@ function lineEl([who, text], re, waxed) {
   const out = []; let at = 0;
   if (re) for (const m of text.matchAll(re)) { if (m.index > at) out.push(text.slice(at, m.index)); out.push(name(m[0], waxed)); at = m.index + m[0].length; }
   out.push(text.slice(at));
-  return h('p', { class: 'wl' }, h('b', {}, name(who, waxed)), h('span', {}, out));
+  return h('p', { class: 'wl' }, who ? h('b', {}, name(who, waxed)) : null, h('span', {}, out));
 }
 
 // ---------- a corrected sentence: the old words struck out, the new ones beside them ----------
@@ -76,7 +76,7 @@ export function screenWriting(id, m, { done, remove }) {
   const rail = h('ol', { class: 'wr-rail', id: 'progress', 'aria-label': t('wr.steps') });
   const bar = h('div', { class: 'composer rv-bar wr-bar' }, h('div', { class: 'composer-in' }, rail, h('div', { class: 'spacer' }), clock));
   const root = h('div', { class: 'rv wr', id: 'writing-page', 'data-phase': 'lines' }, backLink('/library', t('nav.library')),
-    h('div', { class: 'rv-top' }, h('div', {}, h('h2', { class: 'rv-h' }, t('wr.h')), now)), paper, h('p', { class: 'small muted wr-leave' }, t('wr.leave')), sr);
+    h('div', { class: 'rv-top' }, h('div', {}, h('h2', { class: 'rv-h' }, t(m.input === 'minutes' ? 'wr.hMinutes' : 'wr.h')), now)), paper, h('p', { class: 'small muted wr-leave' }, t('wr.leave')), sr);
   view.replaceChildren(root, bar);
 
   // ---------- state, only ever changed by events ----------
@@ -87,7 +87,7 @@ export function screenWriting(id, m, { done, remove }) {
   function drawNow() {
     const step = P.steps.find((s) => s.state === 'active')?.name || (P.status === 'processing' ? 'names' : 'seal'), n = points.size, ok = [...points.values()].filter((p) => p.checked).length;
     const text = P.status === 'error' ? t('wr.stopped')
-      : step === 'names' ? t(names == null ? (total ? 'wr.reading' : 'wr.reading0') : 'wr.names', { n: names ?? total })
+      : step === 'names' ? t(names == null ? (m.input === 'minutes' ? 'wr.readMinutes' : total ? 'wr.reading' : 'wr.reading0') : 'wr.names', { n: names ?? total })
         : step === 'write' ? (n ? t('wr.wrote', { n }) : names != null ? t('wr.names', { n: names }) : t('wr.write'))
           : step === 'check' ? t(ok ? 'wr.checked' : 'wr.check', { n, k: ok }) : t(`wr.${step}`, { n });
     if (now.textContent !== text) now.textContent = text;

@@ -7,7 +7,7 @@ import * as link from '/lib/seal/link.mjs';
 
 // loaded with the first draft: only the organiser needs it, and its patterns (look-behind) stop Safari before 16.4 from
 // loading any page that imports it, personal links included
-export let review = null;
+export let review = null, split = null, pasted = null; // split.js and paste-minutes.js: the same patterns, the same reason
 export const { linkFor, newLinkSeed, identityFromSeed } = link;
 
 const pubX = (p) => p?.encPub?.x || '';
@@ -15,7 +15,7 @@ export class Draft {
   constructor(id, meeting) { this.id = id; this.meeting = meeting; this.state = 'saved'; this.onstate = () => {}; }
 
   static async load(id, meeting) {
-    review ||= await import('/lib/seal/review.mjs');
+    [review, split, pasted] = await Promise.all([import('/lib/seal/review.mjs'), import('./split.js'), import('./paste-minutes.js')]);
     const d = new Draft(id, meeting), r = await api(`/api/meetings/${id}/draft`);
     const draft = await box.openBox(S.identity, r.box, { context: `draft:${id}` });
     d.source = draft.source;
@@ -32,9 +32,11 @@ export class Draft {
     return d;
   }
   startPeople(recipients) {
+    // who was there, when that is known (a participant list, or the ticks of split.js): no link for the others, a link for those who said nothing
+    const was = this.source.present, there = (n) => !was || was.includes(n), quiet = (was || []).filter((n) => !this.source.speakers.includes(n));
     const of = new Map(recipients.filter((r) => r.label !== null).map((r) => [r.label, r.pub]));
     return [...this.source.speakers.map((label) => (label === this.source.organiserKey ? { label, name: label, seed: null, pub: null, on: true, me: true }
-      : { label, name: label, seed: of.has(label) ? null : newLinkSeed(), pub: of.get(label) || null, on: true })),
+      : { label, name: label, seed: of.has(label) ? null : newLinkSeed(), pub: of.get(label) || null, on: there(label) })), ...quiet.map((name) => ({ label: null, name, seed: newLinkSeed(), pub: null, on: true })),
     ...recipients.filter((r) => r.label === null).map((r) => ({ label: null, name: '', seed: null, pub: r.pub, on: true }))];
   }
 

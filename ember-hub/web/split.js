@@ -92,23 +92,24 @@ export function gate({ slot, look, title, nameOf, lead = null }) {
 }
 
 /** The question once more, on the draft: before publishing, and at the top of the review. */
-export function askAgain({ id, D, m, go, onone, buttonOne = t('sp.askNo') }) {
+export function askAgain({ id, D, m, go, onone, atOnce = false }) { // atOnce: "it was one meeting" needs no second press (nothing is sent by it)
   const s = D.source.splits, S = sentencesOf(D.source.lines), box = h('section', { class: 'split ask', id: 'split-ask' }), err = h('p', { class: 'err-text small', role: 'alert' });
-  const sp = splitter({ sentences: S.map((x) => [x.speaker, x.text, x.n]), cuts: s?.cuts || [], mentions: s?.mentions || [], title: () => m.title, onchange: () => buttons() }), acts = h('div', { class: 'row' });
+  const sp = splitter({ sentences: S.map((x) => [x.speaker, x.text, x.n]), cuts: s?.cuts || [], mentions: s?.mentions || [], title: () => m.title, onchange: () => { buttons(); if (atOnce && !sp.any && !sp.open) one(); } }), acts = h('div', { class: 'row' });
   const busy = (on) => acts.querySelectorAll('button').forEach((b) => { b.disabled = on; });
+  const one = async () => { busy(true); try { await onone(); } catch (e) { err.textContent = errText(e); busy(false); } };
   function buttons() {
     acts.replaceChildren(sp.any ? h('button', { class: 'btn primary', type: 'button', id: 'split-do', onclick: async () => {
       if (sp.open) { err.textContent = t('sp.need'); return; } if (!confirm(t('sp.lost'))) return;
       busy(true); err.textContent = '';
       try { const r = await api(`/api/meetings/${id}/split`, { method: 'POST', body: { source: D.source, split: sp.value() } }); go(`/m/${r.id}`); } catch (e) { err.textContent = errText(e); busy(false); }
-    } }, t('sp.askYes')) : h('button', { class: 'btn', type: 'button', id: 'split-one', onclick: async () => { busy(true); try { await onone(); } catch (e) { err.textContent = errText(e); busy(false); } } }, buttonOne));
+    } }, t('sp.askYes')) : sp.open || atOnce ? '' : h('button', { class: 'btn primary', type: 'button', id: 'split-one', onclick: one }, t('sp.askNo')));
   }
   buttons();
   box.append(h('h2', {}, t('sp.askH')), h('p', {}, t('sp.ask')), sp.el, acts, h('p', { class: 'small muted' }, t('sp.askNote')), err);
   return box;
 }
 /** "It was one meeting": remembered by the server, nobody is asked again. */
-export const oneMeeting = async (id, m) => { await api(`/api/meetings/${id}/split`, { method: 'POST', body: { answer: 'one' } }); m.splitOpen = 0; toast(t('rv.done.remarks')); };
+export const oneMeeting = async (id, m) => { await api(`/api/meetings/${id}/split`, { method: 'POST', body: { answer: 'one' } }); m.splitOpen = 0; toast(t('sp.oneDone')); };
 
 /** The meetings of one recording, for their organiser. */
 export function pairStrip(m, sub = '') {
