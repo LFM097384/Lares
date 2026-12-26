@@ -106,6 +106,23 @@ export const ENDED_TEXT = [
   '[data-tid="post-call-screen"]',
 ];
 
+/// 被主持人移出(ENDED_TEXT 里也有;这里单独认,移出以后不再进)
+export const REMOVED_TEXT = [
+  'text=/You(?:\'ve| have) been removed from/i',
+  'text=/Someone removed you from the meeting/i',
+  'text=/你已被(?:从会议中)?移除/',
+];
+/// 只让登录的人进(租户关闭了匿名加入)。文案来自帮助文档,未在真会里见过
+export const SIGNIN_TEXT = [
+  'text=/(?:you need to|please) sign in to (?:join|access) (?:this|the) meeting/i',
+  'text=/(?:需要|请)登录.{0,8}(?:才能|以|再)?加入.{0,4}会议/',
+  'text=/anonymous users? (?:can.t|cannot|are not allowed)/i',
+];
+/// 组织的策略挡掉第三方机器人(2026-08 起,管理员可开)。文案未见过
+export const BOTS_TEXT = ['text=/(?:external |third-party )?bots? (?:are|is)(?: not|n.t) allowed/i', 'text=/(?:不允许|已阻止).{0,8}机器人/'];
+/// 工具栏「人员」按钮(参会者列表和聊天共用右侧面板)
+export const PEOPLE_BUTTON = ['button#roster-button', 'button[data-tid="roster-button"]', '[data-tid="calling-toolbar-people-button"]', 'button[aria-label^="People"]', 'button[aria-label^="人员"]', 'button[aria-label^="参与者"]', 'button[aria-label^="Participants"]'];
+
 /// 进会后才有的东西:挂断按钮
 export const HANGUP = [
   'button#hangup-button',

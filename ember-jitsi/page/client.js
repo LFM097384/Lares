@@ -88,7 +88,7 @@ registerProcessor('ember-tap', EmberTap);`;
     const CE = JM.events.connection;
     const C = JM.events.conference;
     return new Promise((resolve, reject) => {
-      const to = setTimeout(() => reject(new Error('join_timeout')), opts.timeoutMs || 30000);
+      let to = setTimeout(() => reject(new Error('join_timeout')), opts.timeoutMs || 30000);
       conn.addEventListener(CE.CONNECTION_FAILED, (e) => { clearTimeout(to); E({ ev: 'disconnected', reason: `connection_failed:${e}` }); reject(new Error(`connection_failed:${e}`)); });
       conn.addEventListener(CE.CONNECTION_DISCONNECTED, () => { if (!st.left) E({ ev: 'disconnected', reason: 'connection_disconnected' }); });
       conn.addEventListener(CE.CONNECTION_ESTABLISHED, () => {
@@ -102,7 +102,13 @@ registerProcessor('ember-tap', EmberTap);`;
           E({ ev: 'joined', id: st.myId });
           resolve(st.myId);
         });
-        conf.on(C.CONFERENCE_FAILED, (e) => { clearTimeout(to); E({ ev: 'disconnected', reason: `conference_failed:${e}` }); reject(new Error(`conference_failed:${e}`)); });
+        conf.on(C.CONFERENCE_FAILED, (e) => {
+          // 大厅(要主持人放行)和密码:只有 Ember Hub 带着 lobbyMs / password 进来时才处理,别的调用方照旧当作失败
+          if (opts.lobbyMs && /membersOnly/.test(String(e)) && !st.lobby) {
+            st.lobby = true; clearTimeout(to); to = setTimeout(() => reject(new Error('lobby_timeout')), opts.lobbyMs); E({ ev: 'state', state: 'lobby' });
+            conf.joinLobby(opts.name).catch((x) => { clearTimeout(to); reject(new Error(`conference_failed:${x?.message || x}`)); }); return;
+          }
+          if (opts.password && /passwordRequired/.test(String(e)) && !st.passworded) { st.passworded = true; conf.join(opts.password); return; } clearTimeout(to); E({ ev: 'disconnected', reason: `conference_failed:${e}` }); reject(new Error(`conference_failed:${e}`)); });
         conf.on(C.KICKED, () => E({ ev: 'disconnected', reason: 'kicked' }));
         conf.on(C.USER_JOINED, (id, user) => E({ ev: 'participant', id, name: user.getDisplayName() || '', hidden: Boolean(user.isHidden?.()) }));
         conf.on(C.USER_LEFT, (id) => E({ ev: 'left', id }));

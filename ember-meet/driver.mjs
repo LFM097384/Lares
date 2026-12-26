@@ -15,7 +15,6 @@ export const CHROMIUM_ARGS = Object.freeze([
   '--autoplay-policy=no-user-gesture-required',
   '--use-fake-ui-for-media-stream', // 权限弹窗自动同意(我们反正关摄像头和麦克风)
   '--use-fake-device-for-media-stream', // 假摄像头 / 假麦克风:绝不打开本机真实设备(sim speaker 另用 --use-file-for-fake-audio-capture 换成 WAV)
-  '--disable-blink-features=AutomationControlled',
   '--no-first-run',
   '--no-default-browser-check',
   '--lang=zh-CN',
@@ -35,7 +34,6 @@ export async function openBrowser({ headless = false, profileDir = null, args = 
     locale,
     viewport: { width: 1366, height: 860 },
     permissions: ['microphone', 'camera'],
-    ignoreDefaultArgs: ['--enable-automation'],
   };
   const launchers = [null, ...chromiumFallbacks(env)];
   let last;
@@ -48,8 +46,8 @@ export async function openBrowser({ headless = false, profileDir = null, args = 
         mkdirSync(profileDir, { recursive: true });
         context = await chromium.launchPersistentContext(path.resolve(profileDir), o);
       } else {
-        const { locale: _l, viewport, permissions, ignoreDefaultArgs: _i, ...launchOpts } = o;
-        browser = await chromium.launch({ ...launchOpts, ignoreDefaultArgs: ['--enable-automation'] });
+        const { locale: _l, viewport, permissions, ...launchOpts } = o;
+        browser = await chromium.launch(launchOpts);
         context = await browser.newContext({ locale, viewport, permissions });
       }
       await context.addInitScript(PROBE_SOURCE);

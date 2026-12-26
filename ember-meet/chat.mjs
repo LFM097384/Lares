@@ -29,7 +29,7 @@ export class ChatTracker {
   }
 
   /** @returns {{key:string, author:string, text:string}[]} */
-  update(items, now = Date.now()) {
+  update(items, now = Date.now(), { anybody = false } = {}) { // anybody:没有作者名的也交出去(Hub:谁都可以叫它走)
     if (!this.based) { this.baseline(items); return []; }
     const out = [];
     for (const it of items ?? []) {
@@ -40,7 +40,7 @@ export class ChatTracker {
       const k = cmpKey(it.text);
       const echo = this.sent.findIndex((s) => s.k === k && now - s.at < this.echoMs);
       if (echo >= 0 && !author) { this.sent.splice(echo, 1); continue; }
-      if (!author) continue; // 看不出是谁发的:不能当命令(签名按人计数)
+      if (!author && !anybody) continue; // 看不出是谁发的:不能当命令(签名按人计数)
       out.push({ key: String(it.key), author, text: String(it.text) });
     }
     return out;

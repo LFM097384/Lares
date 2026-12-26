@@ -52,6 +52,8 @@ export const teamsAdapter = Object.freeze({
     for (;;) {
       await ensureProbe(page);
       if (await anyVisible(page, S.DENIED_TEXT)) throw new AdapterError('denied', '组织者拒绝了入会请求');
+      if (await anyVisible(page, S.BOTS_TEXT)) throw new AdapterError('bots_refused', '这个组织不让机器人进会');
+      if (await anyVisible(page, S.SIGNIN_TEXT)) throw new AdapterError('signin', '这场会只让登录的人进');
       if (await anyVisible(page, S.HANGUP)) { onState('in-meeting'); log('teams: 已进会'); return; }
       if (await anyVisible(page, S.NOT_FOUND_TEXT)) throw new AdapterError('not_found', '找不到这个会议(链接错、会议已结束或已删除)');
     if (await anyVisible(page, S.ENDED_TEXT)) throw new AdapterError('ended', '会议已结束或已被移出');
@@ -201,6 +203,15 @@ export const teamsAdapter = Object.freeze({
   async participants(page) {
     await ensureProbe(page);
     return page.evaluate((sel) => window.__emberMeet.roster(sel), S.ROSTER).catch(() => []);
+  },
+
+  /// 名单和聊天共用一个面板:打开名单看一眼,再换回聊天。打不开就读已经在屏幕上的
+  async peekPeople(page, { chat = true, waitMs = 900 } = {}) {
+    let names = await teamsAdapter.participants(page);
+    if (names.length || !await clickFirst(page, S.PEOPLE_BUTTON)) return names;
+    for (let i = 0; i < 6 && !names.length; i++) { await sleep(waitMs / 6); names = await teamsAdapter.participants(page); }
+    if (chat) await teamsAdapter.openChat(page).catch(() => {});
+    return names;
   },
 
   async inMeeting(page) {

@@ -80,6 +80,13 @@ export class CaptionTracker {
     return out;
   }
 
+  /** 不听的时候:屏幕上现在有什么都当作已经处理过,之后只发新长出来的部分。 */
+  forget(snapshot, now = Date.now()) {
+    this.limbo = []; this.entries.clear();
+    for (const e of Array.isArray(snapshot) ? snapshot : []) if (e?.key != null && normText(e.text)) this.entries.set(String(e.key), { speaker: normalizeName(e.speaker), text: normText(e.text), changedAt: now, emittedText: normText(e.text) });
+    this.lastKey = [...this.entries.keys()].at(-1) ?? null;
+  }
+
   /** 没有新快照时按时间推进(定时器调用)。 */
   tick(now) { const out = []; this._sweep(now, out); return out; }
 

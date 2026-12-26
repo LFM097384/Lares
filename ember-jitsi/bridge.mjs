@@ -80,7 +80,7 @@ export class JitsiBrowserBridge {
     });
     await this.page.goto(`${this.url}${PAGE_PATH}`, { waitUntil: 'load', timeout: this.joinTimeoutMs });
     await this.page.waitForFunction(() => Boolean(window.ember && window.JitsiMeetJS), null, { timeout: this.joinTimeoutMs });
-    this.myId = await this.page.evaluate((o) => window.ember.start(o), { room: this.room, name: this.name, tapAudio: this.tapAudio, timeoutMs: this.joinTimeoutMs });
+    this.myId = await this.page.evaluate((o) => window.ember.start(o), { room: this.room, name: this.name, tapAudio: this.tapAudio, timeoutMs: this.joinTimeoutMs, password: this.password, lobbyMs: this.lobbyMs });
     return this.myId;
   }
 
@@ -92,6 +92,7 @@ export class JitsiBrowserBridge {
       case 'left': return this._emit('left', String(o.id));
       case 'chat': return this._emit('chat', String(o.id), String(o.text ?? ''), Boolean(o.private));
       case 'disconnected': return this.left ? undefined : this._emit('disconnected', String(o.reason ?? 'unknown'));
+      case 'state': return this._emit('state', String(o.state));
       case 'track': return this._emit('track', String(o.id));
       case 'warn': return this.log(`page: ${o.where}: ${o.message}`);
       default: return undefined;

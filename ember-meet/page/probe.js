@@ -52,6 +52,11 @@
     return safe(() => [...document.querySelectorAll(sel.item)].map((it) => txt(it.querySelector(sel.name)) || it.getAttribute('aria-label') || '').filter(Boolean), []);
   }
 
+  /// 正在说话的人:页面上写着名字的元素,「张伟、李娜」这样写在一起的拆开
+  function speaking(sel) {
+    return safe(() => [...document.querySelectorAll(sel.text)].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).flatMap((e) => txt(e).split(/[、,，;；]/)).map((s) => s.trim()).filter(Boolean), []);
+  }
+
   /// 开关状态:true = 开,false = 关,null = 看不出
   function switchState(el) {
     if (!el) return null;
@@ -64,5 +69,5 @@
     return null;
   }
 
-  Object.defineProperty(window, '__emberMeet', { value: Object.freeze({ captions, chat, roster, switchState, version: 1 }), configurable: false, enumerable: false });
+  Object.defineProperty(window, '__emberMeet', { value: Object.freeze({ captions, chat, roster, speaking, switchState, version: 2 }), configurable: false, enumerable: false });
 })();

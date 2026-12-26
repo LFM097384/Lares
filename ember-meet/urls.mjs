@@ -58,6 +58,45 @@ export function tencentOf(input) {
   return { platform: 'tencent', host: h, meetingKey: `tm:${m[1]}`, link: u.href };
 }
 
+/// Zoom:*.zoom.us / *.zoom.com.cn 的 /j/<号>、/wc/join/<号>、/my/<名字>
+export function zoomOf(input) {
+  const u = input instanceof URL ? input : new URL(String(input)), h = lc(u.hostname);
+  if (!/(?:^|\.)zoom(?:\.us|\.com|\.com\.cn)$/.test(h)) return null;
+  const m = u.pathname.match(/^\/(?:j|s|w|wc\/join|wc)\/(\d{9,12})/) ?? u.pathname.match(/^\/my\/([\w.-]{3,60})/);
+  if (!m) throw new MeetUrlError('zoom_bad_path', 'Zoom 链接格式不认识(应为 https://….zoom.us/j/会议号)');
+  return { platform: 'zoom', host: h, meetingKey: `zoom:${m[1]}`, link: u.href, code: /^\d+$/.test(m[1]) ? m[1] : null };
+}
+
+/// 飞书 / Lark:vc.feishu.cn/j/<9 位>、vc.larksuite.com/j/<9 位>
+export function larkOf(input) {
+  const u = input instanceof URL ? input : new URL(String(input)), h = lc(u.hostname);
+  if (!/^vc(?:-\w+)?\.(?:feishu\.cn|larksuite\.com|larkoffice\.com)$/.test(h)) return null;
+  const m = u.pathname.match(/^\/(?:j|w)\/(\d{9})\/?$/);
+  if (!m) throw new MeetUrlError('lark_bad_path', '飞书会议链接格式不认识(应为 https://vc.feishu.cn/j/九位会议号)');
+  return { platform: 'lark', host: h, meetingKey: `lark:${m[1]}`, link: u.href, code: m[1], label: /feishu|larkoffice/.test(h) ? '飞书会议' : 'Lark' };
+}
+
+/// 钉钉:meeting.dingtalk.com/j/<口令>、?roomCode=<号>
+export function dingtalkOf(input) {
+  const u = input instanceof URL ? input : new URL(String(input)), h = lc(u.hostname);
+  if (h !== 'meeting.dingtalk.com') return null;
+  const m = u.pathname.match(/^\/(?:j|app\/room|app)\/([\w-]{5,40})\/?$/) ?? u.href.match(/[?&]roomCode=(\w{5,20})/);
+  if (!m) throw new MeetUrlError('dingtalk_bad_path', '钉钉会议链接格式不认识(应为 https://meeting.dingtalk.com/j/…)');
+  return { platform: 'dingtalk', host: h, meetingKey: `ding:${m[1]}`, link: u.href, code: /^\d{6,12}$/.test(m[1]) ? m[1] : null };
+}
+
+/// Jitsi:meet.jit.si、8x8.vc、EMBER_JITSI_HOSTS 里的自建服务器。别的 https 网址由调用方探测 /config.js 后再决定(jitsiLike)
+export function jitsiOf(input, hosts = String(globalThis.process?.env?.EMBER_JITSI_HOSTS ?? '').split(/[\s,]+/).filter(Boolean)) {
+  const u = input instanceof URL ? input : new URL(String(input)), h = lc(u.hostname);
+  return h === 'meet.jit.si' || hosts.includes(h) || hosts.includes(u.host) ? jitsiLike(u) : null;
+}
+export function jitsiLike(input) {
+  const u = input instanceof URL ? input : new URL(String(input)), m = u.pathname.match(/^\/([^/]{2,120})\/?$/);
+  if (!m || /\.\w{2,5}$/.test(m[1])) return null;
+  const room = safeDecode(m[1]);
+  return { platform: 'jitsi', host: lc(u.host), meetingKey: `jitsi:${lc(u.host)}/${room.toLowerCase()}`, link: `${u.origin}/${m[1]}`, room, label: 'Jitsi' };
+}
+
 function safeDecode(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
 /// 依次试所有平台。implemented=false 的平台 desk 会拒绝(给出原因),CLI 会报 not implemented。
