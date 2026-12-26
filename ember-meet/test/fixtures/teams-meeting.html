@@ -10,6 +10,7 @@
        chat(author, text)                  别人发一条聊天(author 为空 = 与上一条同一人,不显示作者)
        sent() → [text]                     炉灵发出的聊天
        end()                               会议结束页
+       people([name])                      参会者名单(点「人员」才显示,和聊天共用一个面板);removed() 被移出;tone(on) 页面发出声音
      ?captionsDisabled=1 菜单里没有字幕项;?nochat=1 没有聊天按钮;?history=1 预置两条历史聊天 -->
 <html lang="en"><head><meta charset="utf-8"><title>Meeting (fixture)</title>
 <style>.hidden{display:none} #menu,#submenu{border:1px solid #888;padding:4px} #compose{min-height:24px;border:1px solid #888}</style></head>
@@ -17,6 +18,7 @@
 <div id="stage">
   <div id="calling-buttons">
     <button id="chat-button" aria-label="Chat">Chat</button>
+    <button id="roster-button" aria-label="People">People</button>
     <button id="callingButtons-showMoreBtn" aria-label="More">More</button>
     <button id="hangup-button" aria-label="Leave">Leave</button>
   </div>
@@ -42,6 +44,7 @@
     </div>
     <button id="lang-update">更新</button>
   </div>
+  <div id="roster-pane" class="hidden"></div>
   <div id="chat-pane" class="hidden">
     <div data-tid="message-pane-list-runway" id="chat-list"></div>
     <div data-tid="ckeditor" role="textbox" contenteditable="true" aria-label="Type a message" id="compose"></div>
@@ -68,7 +71,10 @@
     w.appendChild(list);
     $('captions-host').appendChild(w);
   });
-  $('chat-button').onclick = () => toggle('chat-pane', true);
+  if ($('chat-button')) $('chat-button').onclick = () => { toggle('chat-pane', true); toggle('roster-pane', false); $('roster-pane').innerHTML = ''; };
+  let people = [];
+  const drawPeople = () => { if (!$('roster-pane').classList.contains('hidden')) $('roster-pane').innerHTML = people.map((n, i) => `<div data-tid="participantsInCall-${i}"><span data-tid="roster-participant-name">${n}</span></div>`).join(''); };
+  $('roster-button').onclick = () => { toggle('chat-pane', false); toggle('roster-pane', true); drawPeople(); };
   // ?chatInMore=1:工具栏没有聊天按钮,聊天在「更多」菜单里(中文菜单项「聊天」)
   if (q.get('chatInMore') === '1') {
     $('chat-button').remove();
@@ -138,6 +144,9 @@
     dropCaption(i) { caps[i].remove(); },
     chat(author, text) { addMsg(author, text, false); },
     sent: () => [...sent],
+    people(names) { people = names; drawPeople(); },
+    removed() { toggle('stage', false); $('ended').innerHTML = '<p>Someone removed you from the meeting</p>'; toggle('ended', true); },
+    tone(on) { window.__ac ??= new AudioContext(); if (on) { const o = window.__o = window.__ac.createOscillator(); o.connect(window.__ac.destination); o.start(); } else window.__o.stop(); },
     end() { toggle('stage', false); $('ended').innerHTML = '<p>The meeting has ended</p>'; toggle('ended', true); },
     params: () => Object.fromEntries(q),
   };

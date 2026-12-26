@@ -46,8 +46,8 @@ export function createWebRoom({ meeting, name, lang = 'zh', log = () => {}, dump
     } catch (e) { if (/closed/i.test(e.message)) finish('closed'); else { log(`look: ${e.message.split('\n')[0]}`); void dumper?.failure('poll-error'); } } finally { busy = false; }
   }
 
+  Object.defineProperty(room, 'page', { get: () => session?.page ?? null }); // for tests and the live tool
   return Object.assign(room, {
-    get page() { return session?.page ?? null; },
     async join() {
       room.emit('state', 'opening');
       session = page ? { page, close: async () => {} } : await openPage({ lang });

@@ -11,7 +11,7 @@ const clock = (s) => { const n = Math.max(0, Math.floor(s)), p = (x) => String(x
 const span = (s) => (s < 60 ? `${Math.round(s)} ${zh() ? '秒' : 's'}` : `${Math.round(s / 60)} ${zh() ? '分钟' : 'min'}`);
 const time = (iso) => { const d = new Date(iso), same = d.toDateString() === new Date().toDateString(); return d.toLocaleString(zh() ? 'zh-CN' : 'en-GB', { ...(same ? {} : { month: 'long', day: 'numeric' }), hour: '2-digit', minute: '2-digit' }); };
 const say = (e) => { const k = `at.e.${e.code}`; return t(k) === k ? t('err.generic', { e: e.message }) : t(k); };
-const meetingAt = (label) => (zh() ? `会议` : t('at.meeting', { label }));
+const meetingAt = (label) => t('at.meeting', { label: zh() ? label.replace(/会议$/, '') : label }); // not 腾讯会议会议
 const errorLine = () => h('div', { class: 'err-text', role: 'alert' });
 const back = (fn) => h('button', { class: 'link small quiet', type: 'button', id: 'at-back', onclick: fn }, `← ${t('at.back')}`);
 const way = (id, b, small, onclick) => h('button', { class: 'way', type: 'button', id, onclick }, h('b', {}, b), h('small', {}, small));

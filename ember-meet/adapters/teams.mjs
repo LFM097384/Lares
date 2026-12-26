@@ -4,7 +4,7 @@
 // 所有选择器都在 teams-selectors.mjs;这里只有流程。
 import * as S from './teams-selectors.mjs';
 import { AdapterError, ensureProbe, sleep, firstVisible, anyVisible, clickFirst, switchState, waitVisible } from './util.mjs';
-import { teamsOf } from '../urls.mjs';
+import { teamsOf, isTeamsHost } from '../urls.mjs';
 
 /// 预加入页上把一个开关调到「关」(want=true 时调到「开」)。返回 'off'|'on'(本来就是)| 'clicked' | 'absent' | 'unknown'
 async function turnOff(page, selectors, log, what, want = false) {
@@ -17,6 +17,26 @@ async function turnOff(page, selectors, log, what, want = false) {
   await sleep(250);
   const after = await switchState(loc);
   return after === want ? 'clicked' : 'unknown';
+}
+
+/**
+ * 启动页会先试着打开桌面版 Teams。完整的 Chromium 这时弹「要打开这个应用吗」;没有窗口时看不见,却一直挡着这个标签页的鼠标(2026-12 实测:
+ * 点「在浏览器上继续」、摄像头开关、「立即加入」都没有反应)。对话框属于标签页:在另一个标签页里走完启动页,拿到网页版的地址,关掉它,再干净地打开。
+ */
+async function webAddress(page, url, log) {
+  if (!isTeamsHost(new URL(url).hostname)) return url;
+  const tab = await page.context().newPage(); let at = 0;
+  try {
+    await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    for (const end = Date.now() + 50_000; Date.now() < end;) {
+      if (await firstVisible(tab, S.JOIN_BUTTON)) return tab.url();
+      const b = Date.now() - at > 15_000 ? await firstVisible(tab, S.LAUNCHER_WEB) : null;
+      if (b && await b.evaluate((el) => { el.click(); return true; }).catch(() => false)) { at = Date.now(); log('teams: 选择在此浏览器上继续'); }
+      if (await anyVisible(tab, [...S.NOT_FOUND_TEXT, ...S.SIGNIN_TEXT, ...S.BOTS_TEXT])) return url;
+      await sleep(400);
+    }
+    return url;
+  } catch { return url; } finally { await tab.close().catch(() => {}); }
 }
 
 async function fillName(page, name) {
@@ -42,11 +62,12 @@ export const teamsAdapter = Object.freeze({
    */
   async join(page, { url, displayName, log = () => {}, timeoutMs = 90_000, lobbyTimeoutMs = 15 * 60_000, onState = () => {}, stepMs = 300, micOn = false }) {
     onState('opening');
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    await page.goto(await webAddress(page, url, log), { waitUntil: 'domcontentloaded', timeout: 60_000 });
     const t0 = Date.now();
     let named = false;
     let media = false;
     let joinClicked = false;
+    let launched = 0; // 点过「在浏览器上继续」以后要等它跳转,别一直点
     let lobbySince = 0;
     // 状态机式轮询:Teams 的各页面是同一个单页应用里换内容,顺序也随版本变 —— 每轮看「现在屏幕上有什么」再做对应的事
     for (;;) {
@@ -64,7 +85,10 @@ export const teamsAdapter = Object.freeze({
         continue;
       }
       if (!joinClicked && await clickFirst(page, S.CONTINUE_WITHOUT_MEDIA)) { log('teams: 不使用音视频继续'); continue; }
-      if (!joinClicked && await clickFirst(page, S.LAUNCHER_WEB)) { onState('launcher'); log('teams: 选择在此浏览器上继续'); await sleep(stepMs); continue; }
+      // 启动页会先试着打开桌面版 Teams,完整的 Chromium 这时有个看不见的「要打开这个应用吗」对话框挡住鼠标(2026-12 实测):在页面里点,不用鼠标
+      const web = joinClicked || Date.now() - launched < 12_000 ? null : await firstVisible(page, S.LAUNCHER_WEB);
+      if (web && await web.evaluate((el) => { el.click(); return true; }).catch(() => false)) {
+        launched = Date.now(); onState('launcher'); log('teams: 选择在此浏览器上继续'); await sleep(stepMs); continue; }
       const joinBtn = joinClicked ? null : await firstVisible(page, S.JOIN_BUTTON);
       if (joinBtn) {
         onState('prejoin');
@@ -73,6 +97,7 @@ export const teamsAdapter = Object.freeze({
           const cam = await turnOff(page, S.CAMERA_TOGGLE, log, '摄像头');
           const mic = await turnOff(page, S.MIC_TOGGLE, log, '麦克风', micOn); // 炉灵永远关麦;只有 sim speaker 开麦
           log(`teams: 摄像头=${cam} 麦克风=${mic}`);
+          if (cam === 'unknown') throw new AdapterError('page_changed', '关不掉摄像头,没有加入'); // never with the camera on, even a fake one
           media = true;
         }
         if (!named && await firstVisible(page, S.NAME_INPUT)) { await sleep(stepMs); continue; }
