@@ -72,6 +72,7 @@ export async function screenShare(id, m, { go }) {
     const acts = p.me ? null : h('div', { class: 'p-acts' },
       ready ? [h('button', { class: 'btn primary sm', type: 'button', 'data-copy': 'message', onclick: async (e) => { await copy(messageFor({ name: p.name, title: m.title, date: m.date, lang, url }), t('sh.copiedMsg', { x: nameOf(p) })); mark(e.target); } }, t('sh.copyMsg')),
         h('button', { class: 'btn sm', type: 'button', 'data-copy': 'link', 'data-url': url, onclick: async (e) => { await copy(url, t('sh.copiedLink', { x: nameOf(p) })); mark(e.target); } }, t('sh.copyLink'))] : null,
+      p.on && p.seed ? h('a', { class: 'link small', href: `/m/${id}/edit#as=${D.people.indexOf(p)}`, 'data-link': '', 'data-read': '', 'aria-label': t('ra.readSr', { x: nameOf(p) }) }, t('ra.read')) : null,
       h('button', { class: 'link small', type: 'button', 'data-toggle': '', onclick: async () => { p.on = !p.on; D.touch(); await draw(); [...box.querySelectorAll('.person')][D.people.indexOf(p)].querySelector('[data-toggle]').focus(); } }, t(p.on ? (live ? 'sh.remove' : 'sh.leaveOut') : 'sh.restore')),
       p.on && live ? h('button', { class: 'link small', type: 'button', 'data-renew': '', onclick: async () => { if (!confirm(t('sh.renewConfirm', { x: nameOf(p) }))) return; p.seed = newLinkSeed(); p.pub = null; delete p.copied; D.touch(); await draw(); } }, t(p.seed ? 'sh.renew' : 'sh.renewOwn')) : null);
     return h('li', { class: `person${p.on ? '' : ' off'}${p.me ? ' me' : ''}`, 'data-person': p.label ?? p.name }, face,

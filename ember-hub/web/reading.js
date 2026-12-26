@@ -3,8 +3,10 @@ import { t } from './i18n.js';
 import { h } from './dom.js';
 import { sealMark, openMark, stampMark } from './marks.js';
 import { renderMinutes, partsOf, groupByTopic, topicLabel, kindLabel } from './minutes.js';
-import { S, fmtDate, download, downloadText, sealArtefact } from './core.js';
+import { S, api, fmtDate, download, downloadText, sealArtefact } from './core.js';
 import { takeAway, hasRoomText } from './export.js';
+import { front, unfold } from './front.js';
+import * as seal from '/lib/seal/artefact.mjs';
 
 // 封条明细:只用观看者自己能知道的信息(自己解开的封条类型;正文里火漆的位置本来就公开;其余只给总数)
 export function sealBreakdown(v) {
@@ -40,9 +42,9 @@ export function howTo() {
 }
 export function viewToText(v) {
   const mine = new Map((v.attributions || []).map((a) => [a.blockId, a.note]));
-  const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers]));
+  const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers])), marks = seal.taskMarks(v);
   return groupByTopic(v).map((g) => [`## ${topicLabel(g.topic)}${counts.has(g.topic) ? ` (${counts.get(g.topic)} speakers on this topic; identities not recorded)` : ''}`,
-    ...g.blocks.map((b) => `- (${b.kind}) ${b.text}${mine.has(b.id) ? ` {YOUR OWN ATTRIBUTION: ${mine.get(b.id)}}` : ''}`)].join('\n')).join('\n\n');
+    ...g.blocks.map((b) => `- (${b.kind}) [${b.id}] ${b.text}${mine.has(b.id) ? ` {YOUR OWN ATTRIBUTION: ${mine.get(b.id)}}` : ''}${marks.get(b.id) || ''}`)].join('\n')).join('\n\n');
 }
 // 人读的导出:你能看到的内容,议题名、类型、标注都按界面语言
 export function viewToMarkdown(v) {
@@ -57,6 +59,12 @@ export function viewToMarkdown(v) {
   return out.join('\n');
 }
 
+/** 一场会议,用我的钥匙打开(同一版只解一次)。 */
+export async function openMeeting(id, version) {
+  const k = `${id}:${version}`;
+  if (!S.opened.has(k)) S.opened.set(k, await openBoth(await api(`/api/meetings/${id}/artefact`), S.identity));
+  return S.opened.get(k);
+}
 /** 一份 artefact 的两种打开方式:用给定的钥匙(没有就是 null),以及把封条全拿掉的公开版。 */
 export async function openBoth(artefact, identity) {
   const signer = S.config.ember;
@@ -64,9 +72,9 @@ export async function openBoth(artefact, identity) {
   return { artefact, pubFile, mine: await sealArtefact.openArtefact(artefact, identity, { signer }), pub: await sealArtefact.openArtefact(pubFile, null, { signer }) };
 }
 /** readingSheet({opened, title, date, role, who, animate, name}) → {tabs, article};who:这份纪要对他是什么样,一句话。 */
-export function readingSheet({ opened, title, date, role = null, who, roleKey, animate = true, stats = true }) {
+export function readingSheet({ opened, title, date, role = null, who, roleKey, animate = true, stats = true, meetingId = '', letter = false }) {
   const { mine, pub } = opened;
-  let mode = 'me', first = animate; // 开封动画每次打开页面只放一次
+  let mode = 'me', first = animate && !letter; // 开封动画每次打开页面只放一次;拆信的时候不再一枚枚地裂
   const body = h('div', { class: 'sheet-body' }), roleEl = role ? h('div', { class: 'sheet-role' }, role) : null;
   const tabs = h('fieldset', { class: 'tabs' }, h('legend', {}, t('m.viewAs')), h('div', { class: 'tabs-in' }, [['me', 'm.viewMe'], ['outsider', 'm.viewOutsider']].map(([k, l]) => h('label', { class: 'tab', 'data-viewas': k },
     h('input', { type: 'radio', name: 'viewas', value: k, checked: k === mode, onchange: () => { mode = k; draw(); } }), h('span', {}, t(l))))));
@@ -74,6 +82,7 @@ export function readingSheet({ opened, title, date, role = null, who, roleKey, a
     const out = mode === 'outsider';
     if (roleEl) roleEl.hidden = out;
     body.replaceChildren(...[
+      front(out ? pub : mine, { outsider: out, meetingId }),
       h('p', { class: 'who-line', id: 'who-note', 'data-role': out ? 'outsider' : roleKey }, out ? t('m.who.asOutsider') : who),
       h('div', { class: 'legend' }, legend(out ? pub : mine), out || !stats ? null : sealStats(mine)),
       out ? h('p', { class: 'aside', id: 'outsider-note' }, t('m.outsiderNote')) : null,
@@ -87,6 +96,7 @@ export function readingSheet({ opened, title, date, role = null, who, roleKey, a
     h('header', { class: 'sheet-h' }, h('h1', { id: 'mtitle' }, title), h('span', { class: 'sheet-date' }, fmtDate(date)), roleEl),
     body,
     h('footer', { class: 'signed', title: S.config.ember?.id || '' }, stampMark(), h('span', {}, t('m.signed'))));
+  if (letter) queueMicrotask(() => { if (article.isConnected) unfold(article, { title, to: t('fr.cover') }); });
   return { tabs, article };
 }
 export const exportList = ({ opened, title }, ...more) => [takeAway({ opened, title, date: opened.mine.meta?.date }), h('section', {}, h('h2', { class: 'label' }, t('m.export')),

@@ -38,6 +38,7 @@ function openedMark(p, breaking) {
   }
   return m;
 }
+export const openRun = (p) => openedMark(p, null);
 // 连着几条都整条封着:排成一行,配一句话。一枚一行地摞起来只是噪音
 const allSealed = (b) => { const p = partsOf(b).filter((x) => x.sealId || x.text.trim()); return p.length === 1 && p[0].sealId && p[0].text == null; };
 function sealedRuns(blocks) {
@@ -58,6 +59,11 @@ function sealedRuns(blocks) {
 export function renderMinutes(v, { outsider = false, level = 2, animate = false, byKind = true, id = 'minutes' } = {}) {
   const mineIds = new Set((v.attributions || []).map((a) => a.blockId));
   const counts = new Map((v.counts || []).map((c) => [c.topic, c.speakers]));
+  const owners = new Map((v.owners || []).map((o) => [o.blockId, o.names])), sealedOwner = new Set(v.lockedOwners || []), yours = new Set(v.mine || []);
+  // who is responsible: a chop when it is the reader, the name for the others who were there, wax for everybody else
+  const ownerOf = (b) => (yours.has(b.id) ? [h('span', { class: 'chop', title: t('m.yoursTip'), 'data-yours': '' }, t('fr.chop')), owners.get(b.id)?.length > 1 ? h('span', { class: 'own', 'data-owner': '' }, owners.get(b.id).join(t('list.sep'))) : null]
+    : owners.has(b.id) ? h('span', { class: 'own', title: t('m.ownerTip'), 'data-owner': '' }, h('span', { class: 'sr' }, t('m.ownerSr')), owners.get(b.id).join(t('list.sep')))
+      : sealedOwner.has(b.id) ? h('span', { class: 'own own-lock', title: t('m.ownerLocked'), 'data-owner-locked': '' }, sealMark(), t('m.ownerWax')) : null);
   let n = 0;
   const go = animate && !calm();
   return h('div', { class: 'minutes', id, 'data-view': outsider ? 'outsider' : 'me' }, groupByTopic(v).map((g) => {
@@ -68,13 +74,13 @@ export function renderMinutes(v, { outsider = false, level = 2, animate = false,
         counts.has(g.topic) ? h('span', { class: 'count', title: t('m.countTip'), 'data-count': counts.get(g.topic) }, t('m.count', { n: counts.get(g.topic) })) : null),
       sealedRuns(blocks).map((b, i, arr) => {
         if (b.run) return b.run;
-        const mine = mineIds.has(b.id), parts = partsOf(b).filter((p) => p.sealId || p.text.trim());
+        const mine = mineIds.has(b.id), who = ownerOf(b), parts = partsOf(b).filter((p) => p.sealId || p.text.trim());
         // 整条都是会内内容时,只留裂开的火漆,不给整段画线
         const whole = parts.length === 1 && parts[0].sealId;
         return h('div', { class: `block k-${b.kind}${mine ? ' mine' : ''}${whole ? ' whole' : ''}`, 'data-block': b.id },
           i && arr[i - 1].kind === b.kind ? h('span', { class: 'kind-h', 'aria-hidden': 'true' }) : h('span', { class: 'kind-h' }, kindLabel(b.kind)),
           h('p', { class: 'txt' }, partsOf(b).map((p) => (!p.sealId ? p.text : p.text != null ? openedMark(p, go ? n++ : null) : lockedMark(p.sealId)))),
-          mine ? h('span', { class: 'note', title: t('m.mineTip'), 'data-mine': '' }, t('m.mine')) : null);
+          mine || who ? h('div', { class: 'margin' }, who, mine ? h('span', { class: 'note', title: t('m.mineTip'), 'data-mine': '' }, t('m.mine')) : null) : null);
       }));
   }));
 }

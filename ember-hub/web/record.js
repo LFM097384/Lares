@@ -6,6 +6,9 @@ import { S, view, api, avatar, copy, ensureKey, errorBanner, fmtDate, myName, to
 import { lineIcon } from './marks.js';
 import * as rec from './recorder.js';
 import * as V from './voices.js';
+import { openMini, miniOffered } from './mini.js';
+import { flip } from './flip.js';
+import { calm } from './minutes.js';
 
 const clock = (s) => { const n = Math.max(0, Math.floor(s)), p = (x) => String(x).padStart(2, '0'); return n >= 3600 ? `${Math.floor(n / 3600)}:${p(Math.floor(n / 60) % 60)}:${p(n % 60)}` : `${p(Math.floor(n / 60))}:${p(n % 60)}`; };
 const span = (s) => { const zh = getLang() === 'zh', m = Math.round(s / 60); return s < 60 ? (zh ? `${Math.round(s)} 秒` : `${Math.round(s)} s`) : m < 60 ? (zh ? `${m} 分钟` : `${m} min`) : (zh ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${Math.floor(m / 60)} h ${m % 60} min`); };
@@ -43,15 +46,21 @@ const shareSketch = () => h('div', { class: 'share-fig', role: 'img', 'aria-labe
   h('div', { class: 'sf-screen', 'aria-hidden': 'true' }, h('i')),
   h('div', { class: 'sf-foot', 'aria-hidden': 'true' }, h('span', { class: 'sf-switch' }), h('b', {}, t('rec.figAudio')), h('span', { class: 'sf-btn' }, t('rec.figShare'))));
 
-export function startPanel({ go }) {
+/** The left door on /new: two kinds of meeting, each one click. What has to be known before recording comes on the next step. */
+export function recordDoor({ go, onpick }) {
   if (!offered()) return null;
-  const can = rec.support(), modes = [['call', can.screen && can.mic], ['room', can.mic]];
-  let mode = localStorage.getItem('eh.recmode') === 'room' || !can.screen ? 'room' : 'call';
-  const err = h('div', { class: 'banner warn', role: 'alert', id: 'rec-error', hidden: true }), how = h('div', { class: 'share-how', id: 'share-how' }, h('p', {}, t('rec.shareHow')), shareSketch()), phones = h('p', { class: 'small muted' }, t('rec.headset'));
-  const btn = h('button', { class: 'btn primary lg rec-start', id: 'rec-start', type: 'button' }, h('span', { class: 'rec-dot' }), h('span', {}, t('rec.start')));
-  const label = btn.lastChild, pick = () => { how.hidden = phones.hidden = mode !== 'call'; localStorage.setItem('eh.recmode', mode); };
+  const can = rec.support(), live = rec.active();
+  const door = (...kids) => h('section', { class: 'door record', id: 'rec-new', 'aria-labelledby': 'rec-h' }, h('div', { class: 'door-h' }, h('h2', { id: 'rec-h' }, t('st.record'))), h('p', { class: 'door-p' }, t('st.recordNote')), ...kids);
+  if (live) return door(h('div', { class: 'door-go' }, h('button', { class: 'btn primary lg', type: 'button', onclick: () => go(`/record/${live.id}`) }, t('rec.back'))));
+  if (!can.secure || !can.mic) return door(h('p', { class: 'banner' }, t(can.secure ? 'rec.noMic' : 'rec.insecure')));
+  const way = (m, ok) => h('button', { class: 'way', type: 'button', id: `rec-${m}`, disabled: !ok, onclick: () => onpick(m) }, h('b', {}, t(m === 'call' ? 'rec.modeCall' : 'rec.modeRoom')), h('small', {}, t(m === 'call' ? 'rec.modeCallNote' : 'rec.modeRoomNote')));
+  return door(h('div', { class: 'ways' }, way('call', can.screen), way('room', true)), can.screen ? null : h('p', { class: 'small muted' }, t('rec.noScreen')));
+}
+/** Before the first second is recorded: tell the others, and for a call, where the sound switch is. Then one button. */
+export function recordStep(mode, { go, back }) {
+  const call = mode === 'call', err = h('div', { class: 'banner warn', role: 'alert', id: 'rec-error', hidden: true });
+  const btn = h('button', { class: 'btn primary lg rec-start', id: 'rec-start', type: 'button' }, h('span', { class: 'rec-dot' }), h('span', {}, t('rec.start'))), label = btn.lastChild;
   btn.onclick = async () => {
-    if (rec.active()) return go(`/record/${rec.active().id}`);
     btn.disabled = true; label.textContent = t('rec.starting'); err.hidden = true;
     try {
       const r = await rec.start(mode, { prepare: ensureKey });
@@ -59,14 +68,12 @@ export function startPanel({ go }) {
       go(`/record/${r.id}`);
     } catch (e) { err.textContent = say(e); err.hidden = false; btn.disabled = false; label.textContent = t('rec.start'); err.scrollIntoView({ block: 'nearest' }); }
   };
-  pick();
-  const usable = can.secure && can.mic;
-  return h('section', { class: 'rec-new', id: 'rec-new', 'aria-labelledby': 'rec-h' }, h('h2', { id: 'rec-h' }, t('rec.h')),
-    !can.secure ? h('p', { class: 'banner' }, t('rec.insecure')) : !can.mic ? h('p', { class: 'banner' }, t('rec.noMic')) : [
-      h('div', { class: 'modes', role: 'radiogroup', 'aria-labelledby': 'rec-h' }, modes.map(([m, ok]) => h('label', { class: 'mode' }, h('input', { type: 'radio', name: 'recmode', value: m, checked: m === mode, disabled: !ok, onchange: () => { mode = m; pick(); } }), h('span', {}, h('b', {}, t(m === 'call' ? 'rec.modeCall' : 'rec.modeRoom')), h('small', {}, t(m === 'call' ? 'rec.modeCallNote' : 'rec.modeRoomNote')))))),
-      can.screen ? how : h('p', { class: 'small muted' }, t('rec.noScreen')),
-      h('div', { class: 'sunk tell' }, h('h3', {}, t('rec.tellH')), h('p', {}, t('rec.tell')), h('blockquote', { id: 'rec-sentence' }, t('rec.sentence')), h('button', { class: 'btn sm', type: 'button', id: 'rec-copy', onclick: () => copy(t('rec.sentence'), t('rec.copied')) }, t('rec.copy')))],
-    usable ? [h('div', { class: 'row' }, btn), err, modelStrip(), can.screen ? phones : null, h('p', { class: 'small muted' }, t('rec.truth'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore')))] : null);
+  const item = (n, title, ...kids) => h('li', {}, h('span', { class: 'num', 'aria-hidden': 'true' }, n), h('div', {}, h('h2', {}, title), kids));
+  return h('div', { class: 'rec-step', id: 'rec-step', 'data-mode': mode }, h('button', { class: 'link small quiet', type: 'button', id: 'rec-other', onclick: back }, `← ${t('st.back')}`), h('h1', {}, t(call ? 'rec.modeCall' : 'rec.modeRoom')),
+    h('ol', { class: 'rec-before' },
+      item('1', t('rec.tellH'), h('p', { class: 'muted' }, t('rec.tell')), h('blockquote', { id: 'rec-sentence' }, t('rec.sentence')), h('button', { class: 'btn sm', type: 'button', id: 'rec-copy', onclick: () => copy(t('rec.sentence'), t('rec.copied')) }, t('rec.copy'))),
+      call ? item('2', t('st.shareH'), h('div', { class: 'share-how', id: 'share-how' }, h('p', {}, t('rec.shareHow')), shareSketch())) : item('2', t('st.placeH'), h('p', { class: 'muted' }, t('st.place')))),
+    h('div', { class: 'row' }, btn), err, modelStrip(), call ? h('p', { class: 'small muted' }, t('rec.headset')) : null, h('p', { class: 'small muted' }, t('rec.truth'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore'))));
 }
 
 // ---------- the library's list, and the pill in the header ----------
@@ -97,10 +104,13 @@ export async function screenRecord(id, { go }) {
 }
 const discardButton = (fn, label = t('rec.discard')) => h('button', { class: 'link small quiet', type: 'button', id: 'rec-discard', onclick: async (e) => { if (!confirm(t('rec.discardQ'))) return; e.target.disabled = true; try { await fn(); toast(t('rec.discarded')); } catch (x) { e.target.disabled = false; toast(x.code === 'delete_failed' ? t('nm.keptAudio') : t('err.generic', { e: x.message }), { ms: 6000 }); } } }, label);
 
+/** How loud, 0…1: from what the microphone or the computer really gives (−60 dB is nothing, −10 dB is full). */
+const loud = (x) => Math.max(0, Math.min(1, (20 * Math.log10((x || 0) + 1e-6) + 60) / 50));
+/** The page that stays open during the meeting: what was just said is in the middle, everything else is one quiet bar at the bottom. */
 function recording(r, { go }) {
   const id = r.id, time = h('div', { class: 'rec-time', id: 'rec-time', role: 'timer' }, clock(r.seconds)), state = h('p', { class: 'rec-state', role: 'status' });
   const notes = h('div', { class: 'rec-notes', 'aria-live': 'polite' }), heard = h('div', { class: 'rec-heard', id: 'rec-heard' }), err = h('p', { class: 'err-text small', role: 'alert' });
-  const names = r.mode === 'call' ? ['rec.you', 'rec.others'] : ['rec.room'];
+  const names = r.mode === 'call' ? ['rec.youShort', 'rec.othersShort'] : ['rec.room'];
   const meters = names.map((k, i) => { const fill = h('i'); return { fill, row: h('div', { class: 'meter', 'data-ch': i }, h('span', {}, t(k)), h('div', { class: 'track', role: 'meter', 'aria-label': t(k), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0 }, fill)) }; });
   const again = (i) => h('button', { class: 'btn sm', type: 'button', onclick: async (e) => { e.target.disabled = true; try { await r.reconnect(i); err.textContent = ''; } catch (x) { err.textContent = say(x); } draw(); } }, t(r.lost[i] ? 'rec.reconnect' : 'rec.q.again'));
   let shown = '';
@@ -109,7 +119,7 @@ function recording(r, { go }) {
     document.documentElement.dataset.rec = '1';
     state.replaceChildren(h('span', { class: `rec-dot ${r.paused || r.ended ? '' : 'live'}` }), t(r.paused || r.ended ? 'rec.paused' : 'rec.on'));
     pause.textContent = t(r.paused ? 'rec.resume' : 'rec.pause');
-    pause.hidden = finish.hidden = r.ended;
+    pause.hidden = finish.hidden = r.ended; root.classList.toggle('still', r.paused || r.ended);
     const now = Date.now(), list = [];
     if (r.trouble) list.push([r.trouble, 'warn', t(`rec.t.${r.trouble}`)]);
     if (r.slept) list.push(['slept', '', t('rec.slept', { n: span(r.slept) })]);
@@ -120,25 +130,38 @@ function recording(r, { go }) {
     const key = JSON.stringify(list); if (key === shown) return; shown = key; // do not rebuild a button somebody is about to press
     notes.replaceChildren(...list.map(([k, cls, text, i]) => h('div', { class: `banner ${cls}`, 'data-note': k }, text, i == null ? null : again(i))));
   }
-  const pause = h('button', { class: 'btn lg', type: 'button', id: 'rec-pause', onclick: async () => { pause.disabled = true; await r.pause(!r.paused); pause.disabled = false; draw(); } });
-  const finish = h('button', { class: 'btn primary lg', type: 'button', id: 'rec-finish', onclick: async () => {
+  const toggle = async () => { pause.disabled = true; await r.pause(!r.paused); pause.disabled = false; draw(); };
+  const pause = h('button', { class: 'btn lg', type: 'button', id: 'rec-pause', onclick: toggle });
+  const end = async () => {
     finish.disabled = pause.disabled = true; finish.textContent = t('rec.finishing'); err.textContent = '';
-    try { await r.finish(); go(`/record/${id}`); } catch (e) { err.textContent = t(`rec.t.${e.code}`) === `rec.t.${e.code}` ? t('err.generic', { e: e.message }) : t(`rec.t.${e.code}`); finish.disabled = pause.disabled = false; finish.textContent = t('rec.finish'); }
-  } }, t('rec.finish'));
+    try { await r.finish(); closeMini?.(); go(`/record/${id}`); return true; } catch (e) { err.textContent = t(`rec.t.${e.code}`) === `rec.t.${e.code}` ? t('err.generic', { e: e.message }) : t(`rec.t.${e.code}`); finish.disabled = pause.disabled = false; finish.textContent = t('rec.finish'); return false; }
+  };
+  const finish = h('button', { class: 'btn primary lg', type: 'button', id: 'rec-finish', onclick: end }, t('rec.finish'));
+  const mini = !miniOffered() ? null : h('button', { class: 'btn ghost lg', type: 'button', id: 'rec-mini', title: t('mini.what'), onclick: async () => { if (closeMini) { closeMini(); return; } try { closeMini = await openMini({ rec: r, clock, level: (i) => loud(r.level?.rms[i]), onpause: toggle, onfinish: end, onclose: () => { closeMini = null; mini.textContent = t('mini.open'); } }); mini.textContent = t('mini.close'); } catch (e) { console.warn(e); } } }, t(closeMini ? 'mini.close' : 'mini.open'));
+  const keyOf = (l) => `${l.ch}|${l.from}|${l.text}`; let had = [];
   async function listen() {
     const s = await api(`/api/recordings/${id}`).catch(() => null); if (!s || !heard.isConnected) return;
-    const lag = s.seconds * (1 - s.heard);
-    heard.replaceChildren(h('h2', { class: 'label' }, t('rec.heard')), ...(s.tail.length ? s.tail.map((l) => h('p', {}, r.mode === 'call' ? h('b', {}, t(l.ch === 'mic' ? 'rec.heardMe' : 'rec.heardOther')) : null, l.text)) : [h('p', { class: 'muted' }, s.speech.state === 'ready' ? t('rec.heardNone') : '')]), lag > 90 && s.speech.state === 'ready' ? h('p', { class: 'small muted' }, t('rec.behind', { n: span(lag) })) : '');
+    const lag = s.seconds * (1 - s.heard), tail = s.tail.slice(-5), keys = tail.map(keyOf);
+    if (!tail.length) heard.replaceChildren(h('p', { class: 'muted quietly' }, s.speech.state === 'ready' ? t('rec.heardNone') : ''));
+    else if (keys.join() !== had.join()) {
+      const lines = tail.map((l, i) => h('p', { 'data-age': Math.min(4, tail.length - 1 - i), 'data-said': keys[i] }, r.mode === 'call' ? h('b', {}, t(l.ch === 'mic' ? 'rec.heardMe' : 'rec.heardOther')) : null, h('span', {}, l.text)));
+      flip(heard, 'p[data-said]', (e) => e.dataset.said, () => heard.replaceChildren(...lines), { ms: 520 });
+      lines.filter((_, i) => !had.includes(keys[i])).forEach((e) => { if (!calm()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' }); });
+      had = keys;
+    }
+    late.textContent = lag > 90 && s.speech.state === 'ready' ? t('rec.behind', { n: span(lag) }) : '';
   }
+  const late = h('p', { class: 'small muted rec-late' });
   r.on('state', draw);
-  r.on('level', ({ rms }) => rms.forEach((x, i) => { if (!meters[i]) return; const v = r.paused ? 0 : Math.max(0, Math.min(1, (20 * Math.log10(x + 1e-6) + 60) / 50)); meters[i].fill.style.transform = `scaleX(${v.toFixed(3)})`; }));
+  r.on('level', ({ rms }) => rms.forEach((x, i) => { if (meters[i]) meters[i].fill.style.transform = `scaleX(${(r.paused ? 0 : loud(x)).toFixed(3)})`; }));
   every(time, 250, () => { time.textContent = clock(r.seconds); draw(); });
-  every(time, 1000, () => meters.forEach((m, i) => m.row.querySelector('[role=meter]').setAttribute('aria-valuenow', Math.round(100 * Math.max(0, Math.min(1, (20 * Math.log10((r.level?.rms[i] || 0) + 1e-6) + 60) / 50))))));
-  view.replaceChildren(h('div', { class: 'narrow rec', id: 'recording' }, h('h1', { class: 'sr' }, t('rec.on')), state, time, h('div', { class: 'meters' }, meters.map((m) => m.row)), notes,
-    h('div', { class: 'row rec-go' }, finish, pause), err, h('p', { class: 'small muted' }, t('rec.tabNote'), ' ', t('rec.pausedNote')), modelStrip(), heard,
-    h('p', {}, discardButton(async () => { await r.discard(); go('/new'); }))));
+  every(time, 1000, () => meters.forEach((m, i) => m.row.querySelector('[role=meter]').setAttribute('aria-valuenow', Math.round(100 * loud(r.level?.rms[i])))));
+  const root = h('div', { class: 'rec', id: 'recording' }, h('h1', { class: 'sr' }, t('rec.on')), h('div', { class: 'rec-top' }, state, h('p', { class: 'small muted' }, t('rec.tabNote'))), notes, modelStrip(), h('h2', { class: 'sr' }, t('rec.heard')), heard, late, err,
+    h('p', { class: 'rec-end' }, discardButton(async () => { closeMini?.(); await r.discard(); go('/new'); })));
+  view.replaceChildren(root, h('div', { class: 'composer rec-bar' }, h('div', { class: 'composer-in' }, time, h('div', { class: 'meters' }, meters.map((m) => m.row)), h('div', { class: 'spacer' }), mini, pause, finish)));
   draw(); listen(); every(heard, 3000, listen);
 }
+let closeMini = null;
 
 function interrupted(r, { go }) {
   const err = h('div', { class: 'banner warn', role: 'alert', hidden: true }), box = h('div', { class: 'row' });

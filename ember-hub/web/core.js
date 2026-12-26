@@ -38,7 +38,7 @@ export async function api(path, { method = 'GET', body } = {}) {
 }
 /** 服务器的答复里有现成说法的(邀请码、限额),直接用那句话;其余照旧写成「出了点问题：…」。 */
 export function failure(status, data = {}) {
-  const k = `e.${data.error}`, said = S.config?.public && data.error ? t(k) : k;
+  const k = `e.${data.error}`, said = data.error && (S.config?.public || data.error === 'key_missing') ? t(k) : k;
   return Object.assign(new Error(said !== k ? said : data.error || `HTTP ${status}`), { status, code: data.error, data, plain: said !== k });
 }
 export const errText = (e) => (e.plain || e.code === 'offline' ? e.message : t('err.generic', { e: e.message }));

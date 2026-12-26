@@ -28,7 +28,7 @@ async function open(browser, base, { lang = 'en', theme = 'light', size = [1440,
   await ctx.addInitScript(fakeShare);
   const p = await ctx.newPage(), bad = []; p.on('pageerror', (e) => bad.push(String(e))); p.on('dialog', (d) => d.accept());
   p.on('response', (r) => { if (r.status() === 404) bad.push(`404 ${r.url()}`); });
-  await p.goto(`${base}/new`); return { ctx, p, bad };
+  await p.goto(`${base}/new`); await p.waitForSelector('#rec-call'); return { ctx, p, bad };
 }
 const seconds = async (p) => { const [a, b] = (await p.locator('#rec-time').textContent()).split(':').map(Number); return a * 60 + b; };
 
@@ -37,6 +37,8 @@ test('record in the browser: two channels, pause, hub restart, reload, names, mi
   const port = Number(new URL(h.base).port), browser = await launchChromium({ headless: true, args: ARGS });
   try {
     const { p, bad } = await open(browser, h.base);
+    // one decision: a call. Then what has to be known before the first second
+    await p.click('#rec-call'); await p.waitForSelector('#rec-sentence'); await p.waitForSelector('#share-how');
     // the switch was off / the dialog was closed: say so, record nothing
     await p.evaluate(() => { window.__share = 'none'; }); await p.click('#rec-start'); await p.waitForSelector('#rec-error:not([hidden])'); assert.match(await p.locator('#rec-error').textContent(), /Also share system audio/);
     await p.evaluate(() => { window.__share = 'closed'; }); await p.click('#rec-start'); await p.waitForFunction(() => /Nothing was shared/.test(document.querySelector('#rec-error').textContent));
@@ -87,7 +89,7 @@ test('screens of the recorder in both languages, both themes, two sizes', { skip
     for (const lang of ['zh', 'en']) for (const theme of ['light', 'dark']) for (const [k, size] of [['desk', [1440, 900]], ['phone', [390, 844]]]) {
       engine.state = 'missing'; const { ctx, p, bad } = await open(browser, h.base, { lang, theme, size }), shot = (n, o = {}) => p.screenshot({ path: path.join(out, `${n}-${lang}-${theme}-${k}.png`), ...o });
       const wide = async (n) => { const x = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(x <= 0, `${n} ${lang} ${k} scrolls sideways by ${x}`); };
-      await p.waitForSelector('#rec-start'); await shot('1-new'); await shot('1-new-full', { fullPage: true }); await wide('new');
+      await shot('1-new'); await wide('new'); await p.click('#rec-call'); await p.waitForSelector('#rec-start'); await p.waitForTimeout(350); await shot('1-step'); await shot('1-step-full', { fullPage: true }); await wide('step');
       await p.evaluate(() => { window.__share = 'none'; }); await p.click('#rec-start'); await p.waitForSelector('#rec-error:not([hidden])'); await p.locator('#rec-error').scrollIntoViewIfNeeded(); await shot('2-noaudio');
       await p.evaluate(() => { window.__share = 'silent'; }); await p.click('#rec-start'); await p.waitForSelector('#recording'); await p.waitForSelector('#model[data-state=downloading]'); await p.waitForSelector('[data-note^=quiet1]', { timeout: 20_000 }); await shot('3-recording-warnings', { fullPage: true }); await wide('recording');
       engine.state = 'ready'; h.hub.recs.wake(); await p.waitForFunction(() => document.querySelectorAll('#rec-heard p').length > 1, null, { timeout: 20_000 }); await p.evaluate(() => { window.__share = 'sound'; }); await p.click('[data-note^=quiet1] button'); await p.waitForTimeout(500); await shot('4-recording');

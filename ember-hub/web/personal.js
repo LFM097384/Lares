@@ -8,6 +8,7 @@ import * as ks from './keystore.js';
 import { S, view, api, toast, copy, fmtDate, sealArtefact } from './core.js';
 import { openBoth, readingSheet, exportList } from './reading.js';
 import { inApp, appName, inAppNote } from './inapp.js';
+import { landOn } from './front.js';
 import * as link from '/lib/seal/link.mjs';
 
 const slot = (id) => `eh.v.${id}`;
@@ -71,11 +72,12 @@ export async function screenPersonal(id, { go }) {
     document.title = title;
     const wax = v.blocks.reduce((n, b) => n + b.parts.filter((p) => p.sealId && p.text != null).length, 0), said = v.attributions.length;
     const who = !mineView ? t('v.who.public') : t(`v.who.${said ? 'spoke' : 'there'}${wax ? '' : 'NoWax'}`, { n: wax, k: said });
-    let fresh = mineView;
-    if (mineView) { try { fresh = !sessionStorage.getItem(`${slot(id)}.seen`); sessionStorage.setItem(`${slot(id)}.seen`, '1'); if (key) localStorage.setItem(`eh.opened.${id}`, '1'); } catch { /* */ } }
-    const sheet = readingSheet({ opened: o, title, date, who, roleKey: !mineView ? 'outsider' : said ? 'speaker' : 'participant', animate: fresh, stats: false });
+    let fresh = mineView, letter = mineView && !/[#&]b=/.test(location.hash);
+    if (mineView) { try { letter &&= localStorage.getItem(`eh.opened.${id}`) !== '1'; fresh = !sessionStorage.getItem(`${slot(id)}.seen`); sessionStorage.setItem(`${slot(id)}.seen`, '1'); if (key) localStorage.setItem(`eh.opened.${id}`, '1'); } catch { /* */ } }
+    const sheet = readingSheet({ opened: o, title, date, who, roleKey: !mineView ? 'outsider' : said ? 'speaker' : 'participant', animate: fresh, stats: false, meetingId: id, letter });
     const side = h('aside', { class: 'side', 'aria-label': t('m.export') }, mineView && key ? [inAppNote(() => copy(link.linkFor({ origin: location.origin, meetingId: id, seed: key }))), saveBox(key, title, date)] : null, exportList({ opened: o, title }));
     view.replaceChildren(h('div', { class: 'layout v-page' }, h('div', {}, mineView ? sheet.tabs : null, sheet.article), side), h('p', { class: 'v-own' }, t('v.own'), ' ', h('a', { href: '/new', 'data-link': '' }, t('v.ownLink'))));
+    landOn(view);
   }
   function saveBox(key, title, date) {
     const el = h('section', { class: 'v-save', id: 'v-save' });

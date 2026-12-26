@@ -3,16 +3,14 @@
 import { t } from './i18n.js';
 import { h } from './dom.js';
 import { sealMark } from './marks.js';
-import { renderMinutes, topicLabel, kindLabel, groupByTopic, KIND_ORDER, isRoomTopic } from './minutes.js';
+import { topicLabel, kindLabel, groupByTopic, KIND_ORDER, isRoomTopic } from './minutes.js';
 import { view, api, toast, hush, fmtDate, backLink, errorBanner } from './core.js';
 import { loadDraft, review } from './draft.js';
+import { reader, readersOf, peopleTabs, readingOf, turning } from './readas.js';
 
 const reviewParts = (x) => review.reviewParts(x);
 const RANK = { high: 0, medium: 1, low: 2 };
 const wide = () => matchMedia('(min-width: 1101px)').matches;
-
-/** 审阅稿 → 外人那一版的 View(和发布后的公开部分一致:封着的只剩火漆)。 */
-export const previewView = (blocks) => ({ blocks: blocks.map((b) => ({ id: b.id, topic: b.topic, kind: b.kind, text: '', parts: reviewParts(b.text).map((p) => (p.sealId ? { sealId: p.sealId, text: null } : { text: p.text })) })) });
 
 // ---------- 提示:规则给的是英文说明和代码,这里换成界面语言的白话 ----------
 const tail = (s) => /[:?]\s+(.+?)\.?$/.exec(s)?.[1] || '';
@@ -66,16 +64,17 @@ export function elsewhere(blocks, words) {
   return out;
 }
 
-export async function screenReview(id, m, { go }) {
-  view.replaceChildren(h('p', { class: 'muted' }, t('rv.opening')));
+export async function screenReview(id, m, { go, swapped = null }) { // swapped: the writing page is still there and becomes this one
+  if (!swapped) view.replaceChildren(h('p', { class: 'muted' }, t('rv.opening')));
   let D;
   try { D = await loadDraft(id, m); } catch (e) { view.replaceChildren(h('div', { class: 'narrow' }, backLink('/library', t('nav.library')), h('h1', {}, m.title), h('div', { class: 'banner warn', role: 'alert' }, t(e.code ? 'err.generic' : 'rv.cannotOpen', { e: e.message })))); return; }
-  let R = D.build(), cur = null, mode = 'review', panelMode = 'view', note = null, context = false;
+  const asked = /[#&]as=(\w+)/.exec(location.hash)?.[1];
+  let R = D.build(), cur = null, mode = asked ? 'read' : 'review', as = asked || 'out', panelMode = 'view', note = null, context = false;
   const again = !!D.published;
 
   const paper = h('div', { class: 'rv-paper' });
-  const tabs = h('fieldset', { class: 'tabs' }, h('legend', { class: 'sr' }, t('rv.tabs')), h('div', { class: 'tabs-in' }, [['review', 'rv.tab.review'], ['outsider', 'rv.tab.outsider']].map(([k, l]) => h('label', { class: 'tab', 'data-mode': k },
-    h('input', { type: 'radio', name: 'rvmode', value: k, checked: k === mode, onchange: (e) => { if (busy()) { e.target.checked = false; tabs.querySelector(`[value=${mode}]`).checked = true; return; } mode = k; hideBar(); draw(); } }), h('span', {}, t(l))))));
+  const tabs = h('fieldset', { class: 'tabs' }, h('legend', { class: 'sr' }, t('rv.tabs')), h('div', { class: 'tabs-in' }, [['review', 'rv.tab.review'], ['read', 'rv.tab.read']].map(([k, l]) => h('label', { class: 'tab', 'data-mode': k },
+    h('input', { type: 'radio', name: 'rvmode', value: k, checked: k === mode, onchange: (e) => { if (busy()) { e.target.checked = false; tabs.querySelector(`[value=${mode}]`).checked = true; return; } mode = k; hideBar(); if (k === 'read') scrollTo(0, Math.min(scrollY, paper.getBoundingClientRect().top + scrollY - 20)); draw(); } }), h('span', {}, t(l))))));
 
   // ---------- 底栏 ----------
   const undoBtn = h('button', { class: 'btn', id: 'undo', type: 'button', onclick: () => undo() }, t('rv.undo'));
@@ -182,6 +181,7 @@ export async function screenReview(id, m, { go }) {
     if (flags.length) box.append(h('ul', { class: 'rv-flags' }, flags.map((f) => h('li', { 'data-flag': f.code }, say(f)))));
     box.append(h('h3', { class: 'label' }, t('rv.lines')), quotes(b));
     const s = sealsOf(b); if (s) box.append(s);
+    const o = ownersOf(b); if (o) box.append(o);
     if (isRoomTopic(b.topic) && !whole) { // 从「会内事项」里公开出来的一条:标题不再合适,让它回到该去的议题
       const sel = h('select', { class: 'input', id: 'move-to', onchange: () => act('topic', [{ type: 'edit', blockId: b.id, topic: sel.value }]) }, h('option', { value: '' }, t('rv.movePick')), [...new Set(R.blocks.map((x) => x.topic))].filter((x) => !isRoomTopic(x)).map((x) => h('option', { value: x }, x)));
       box.append(h('div', {}, h('label', { class: 'field', for: 'move-to' }, t('rv.move')), sel));
@@ -190,8 +190,34 @@ export async function screenReview(id, m, { go }) {
       h('button', { class: 'btn sm', type: 'button', 'data-act': 'edit', onclick: () => { panelMode = 'edit'; repanel('textarea'); } }, t('rv.edit')),
       whole ? null : h('button', { class: 'btn sm', type: 'button', 'data-act': 'pick', onclick: () => { panelMode = 'pick'; repanel('textarea'); } }, t('rv.pick')),
       whole ? null : h('button', { class: 'btn sm', type: 'button', 'data-act': 'sealBlock', onclick: () => act('sealBlock', [{ type: 'sealBlock', blockId: b.id }]) }, t('rv.sealBlock')),
+      topButton(b),
       h('button', { class: 'btn sm', type: 'button', 'data-act': 'drop', onclick: () => drop(b) }, t('rv.drop'))));
     return box;
+  }
+  // ---------- 归谁做:只有待办和决定可以写人 ----------
+  function ownersOf(b) {
+    if (!['todo', 'decision'].includes(b.kind) || !b.owners) return null;
+    const on = R.showOwners !== false, have = b.owners, others = have.filter((o) => o.label === null), people = D.source.speakers;
+    const set = (list) => act('owners', [{ type: 'owners', blockId: b.id, owners: list.map((o) => (o.label === null ? { name: o.name } : { label: o.label })) }]);
+    const chip = (o, sel) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(sel), 'data-owner-chip': o.name, onclick: () => set(sel ? have.filter((x) => x.name !== o.name) : [...have, o]) }, o.name);
+    const input = h('input', { class: 'input', id: 'owner-name', placeholder: t('ow.other'), 'aria-label': t('ow.other'), maxlength: 60, autocomplete: 'off', onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing && input.value.trim()) set([...have, { label: null, name: input.value.trim() }]); } });
+    return h('div', { class: 'rv-owners', id: 'owners' }, h('h3', { class: 'label' }, t('ow.h')), !on ? null : [h('div', { class: 'chips' }, people.map((n) => chip({ label: n, name: n }, have.some((x) => x.name === n))), others.map((o) => chip(o, true)), input),
+      h('p', { class: 'small muted' }, t(have.length ? 'ow.who' : 'ow.nobody'))],
+    h('label', { class: 'small ow-switch' }, h('input', { type: 'checkbox', id: 'show-owners', checked: on, onchange: (e) => act('showOwners', [{ type: 'showOwners', on: e.target.checked }]) }), t('ow.show')));
+  }
+  // ---------- 开头几条:每个人打开链接,最先看到的 ----------
+  function topButton(b) {
+    if (!R.highlights) return null;
+    const at = R.highlights.includes(b.id), full = R.highlights.length >= 3;
+    if (wholeSeal(b)) return null;
+    return h('button', { class: 'btn sm', type: 'button', 'data-act': 'top', 'aria-pressed': String(at), onclick: () => { if (!at && full) return toast(t('tp.full')); act(at ? 'untop' : 'top', [{ type: 'highlights', ids: at ? R.highlights.filter((x) => x !== b.id) : [...R.highlights, b.id] }]); } }, t(at ? 'tp.off' : 'tp.on'));
+  }
+  function topList() {
+    if (!R.highlights) return null;
+    const list = R.highlights.map(block).filter(Boolean), say = (b) => reviewParts(b.text).map((p) => (p.sealId ? sealMark() : p.text));
+    const move = (i, d) => { const ids = [...R.highlights]; [ids[i], ids[i + d]] = [ids[i + d], ids[i]]; act('untop', [{ type: 'highlights', ids }], { say: t('tp.moved') }); };
+    return h('section', { class: 'front rv-front', id: 'rv-front' }, h('h2', { class: 'fr-h' }, t('tp.h')), list.length ? h('ol', {}, list.map((b, i) => h('li', { 'data-top': b.id }, h('button', { class: 'link', type: 'button', onclick: () => { select(b.id); const el = paper.querySelector(`[data-block="${b.id}"]`); el.scrollIntoView({ block: 'center' }); el.querySelector('.src-btn').focus({ preventScroll: true }); } }, say(b)),
+      h('span', { class: 'rv-fa' }, i ? h('button', { class: 'link small quiet', type: 'button', 'aria-label': t('tp.upSr', { n: i + 1 }), onclick: () => move(i, -1) }, t('tp.up')) : null, h('button', { class: 'link small quiet', type: 'button', 'aria-label': t('tp.offSr', { n: i + 1 }), onclick: () => act('untop', [{ type: 'highlights', ids: R.highlights.filter((x) => x !== b.id) }]) }, t('tp.offShort')))))) : h('p', { class: 'small muted' }, t('tp.none')));
   }
   function drop(b) {
     const order = R.blocks.map((x) => x.id), i = order.indexOf(b.id);
@@ -255,15 +281,16 @@ export async function screenReview(id, m, { go }) {
     fit();
   }
   /** 旁注悬在纸外面:最后几条的旁注比纸长时,把纸撑开,别盖住下面的东西。 */
-  function fit() { const s = paper.querySelector('.rv-side'), a = paper.querySelector('.sheet'); if (!a) return; paper.style.minHeight = ''; if (s && wide()) { const need = s.getBoundingClientRect().bottom - paper.getBoundingClientRect().top; if (need > paper.offsetHeight) paper.style.minHeight = `${Math.ceil(need)}px`; } }
+  function fit() { const s = paper.querySelector('.rv-side'), a = paper.querySelector('.sheet'); if (!a) return; paper.style.minHeight = ''; if (s && wide()) { const n = paper.querySelector('.rv-notes'), over = n ? Math.ceil(n.getBoundingClientRect().bottom + 26 - s.parentNode.getBoundingClientRect().top) : 0; s.style.top = over > 0 ? `${over}px` : ''; s.parentNode.classList.toggle('low', over > 40); const need = s.getBoundingClientRect().bottom - paper.getBoundingClientRect().top; if (need > paper.offsetHeight) paper.style.minHeight = `${Math.ceil(need)}px`; } }
   function point(b, prevKind) {
     const heads = flagsOf(b).filter((f) => f.severity !== 'low').sort((x, y) => RANK[x.severity] - RANK[y.severity]);
     const whole = !!wholeSeal(b);
-    return h('div', { class: `block rblock k-${b.kind}${whole ? ' whole' : ''}`, 'data-block': b.id },
+    return h('div', { class: `block rblock k-${b.kind}${whole ? ' whole' : ''}`, 'data-block': b.id, 'data-kind': b.kind },
       prevKind === b.kind ? h('span', { class: 'kind-h', 'aria-hidden': 'true' }) : h('span', { class: 'kind-h' }, kindLabel(b.kind)),
       h('div', { class: 'rmain' },
         h('p', { class: 'txt rtext', 'data-for': b.id }, reviewParts(b.text).map((p) => (!p.sealId ? h('span', { 'data-s': p.start, 'data-e': p.end }, p.text)
           : h('mark', { class: 'rseal', 'data-s': p.start, 'data-e': p.end, 'data-seal': p.sealId, title: t('rv.sealTip') }, h('span', { class: 'lead-in' }, sealMark(), h('span', { class: 'sr' }, t('rv.sealSr'))), h('span', { class: 'ink' }, b.seals.find((s) => s.id === p.sealId)?.plaintext || ''))))),
+        b.owners?.length && R.showOwners !== false ? h('p', { class: 'rown', 'data-rown': '' }, t('ow.is', { x: b.owners.map((o) => o.name).join(t('list.sep')) })) : null,
         heads.length ? h('p', { class: 'rflag', 'data-sev': heads[0].severity }, say(heads[0])) : null,
         b.edited ? h('p', { class: 'small muted redited' }, t('rv.edited')) : null),
       h('button', { class: 'src-btn', type: 'button', 'data-open': b.id, 'aria-expanded': 'false', 'aria-label': t('rv.openSr', { n: b.evidence.length }), onclick: (e) => { e.stopPropagation(); select(cur === b.id ? null : b.id); } }, t('rv.open')));
@@ -275,7 +302,7 @@ export async function screenReview(id, m, { go }) {
     const label = (b) => { const s = reviewParts(b.text).map((p) => (p.sealId ? b.seals.find((x) => x.id === p.sealId)?.plaintext || '' : p.text)).join(''); return s; };
     const row = ({ f, b, title }) => h('li', {}, h('button', { class: 'link', type: 'button', 'data-look': b?.id || 'title', onclick: () => { if (title) return editTitle(); select(b.id); const el = paper.querySelector(`[data-block="${b.id}"]`); el.scrollIntoView({ block: 'center' }); el.querySelector('.src-btn').focus({ preventScroll: true }); } }, title ? t('rv.theTitle') : label(b)), h('span', { class: 'muted' }, say(f)));
     const more = list.slice(3);
-    return h('section', { class: 'rv-look', id: 'look' }, h('h2', { class: 'label' }, t('rv.look', { n: list.length })), h('ol', {}, list.slice(0, 3).map(row)), more.length ? h('details', {}, h('summary', { class: 'small' }, t('rv.lookMore', { n: more.length })), h('ol', {}, more.map(row))) : null);
+    return h('section', { class: 'rv-look', id: 'look' }, h('h2', { class: 'label' }, t(list.length > 1 ? 'rv.look' : 'rv.look1', { n: list.length })), h('ol', {}, list.slice(0, 3).map(row)), more.length ? h('details', {}, h('summary', { class: 'small' }, t('rv.lookMore', { n: more.length })), h('ol', {}, more.map(row))) : null);
   }
   function editTitle() {
     const input = h('input', { class: 'input', id: 'title-input', value: m.title, maxlength: 120 }), err = h('p', { class: 'small err-text', role: 'alert' });
@@ -299,27 +326,44 @@ export async function screenReview(id, m, { go }) {
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg); dlg.showModal(); input.select();
   }
+  const readings = reader(D, m); let turn = 0;
+  /** 换个人来读:真的封一遍,再用那个人的钥匙打开。纸不动,只有不一样的地方在动。 */
+  async function drawReading(head) {
+    const my = ++turn, list = readersOf(D), r = list.find((x) => x.key === as) || list[0], first = !paper.querySelector('.ra-sheet'); as = r.key;
+    const y = scrollY;
+    if (first) paper.replaceChildren(h('article', { class: 'sheet', 'aria-busy': 'true' }, head(), h('div', { class: 'sheet-body' }, h('p', { class: 'muted', role: 'status' }, t('ra.sealing')))), peopleTabs(list, as, pickReader));
+    else paper.querySelector('.ra-sheet').setAttribute('aria-busy', 'true');
+    let got; try { got = await readings.openAs(r); } catch (e) { if (my === turn && mode === 'read') paper.querySelector('.sheet-body').replaceChildren(errorBanner(e)); return; }
+    const ch = await D.changes(), state = ch.first ? 'ra.unsent' : ch.any ? 'ra.changed' : '';
+    if (my !== turn || mode !== 'read' || !paper.isConnected) return;
+    const settle = turning(paper), had = document.activeElement?.closest?.('.ra-tab');
+    paper.querySelector('.sheet').replaceWith(readingOf({ R: got, r, head: head(), first, state }));
+    if (had) paper.querySelector(`.ra-tab[data-as="${as}"] input`)?.focus({ preventScroll: true });
+    scrollTo(0, y); settle();
+  }
+  const pickReader = (k) => { as = k; draw(); };
   function draw() {
     const y = scrollY, had = document.activeElement?.closest?.('.rblock')?.dataset.block || (document.activeElement === undoBtn ? 'undo' : null);
-    const out = mode === 'outsider';
+    const out = mode === 'read';
     if (cur && !block(cur)) cur = null;
-    const head = h('header', { class: 'sheet-h' }, h('div', { class: 'rv-title' }, h('h1', { id: 'mtitle' }, m.title), out ? null : h('button', { class: 'link small', type: 'button', id: 'edit-title', onclick: editTitle }, t('rv.titleEdit'))), h('span', { class: 'sheet-date' }, fmtDate(m.date)));
-    const body = out ? [h('p', { class: 'who-line', id: 'who-note', 'data-role': 'outsider' }, t('rv.outsiderNote')), renderMinutes(previewView(R.blocks), { outsider: true })]
-      : [h('div', { class: 'rv-warn', id: 'rv-warn' }, h('p', { class: 'who-line' }, t('rv.warn')), h('p', { class: 'aside' }, t('rv.warnHow'))), D.source.lines?.length ? null : h('p', { class: 'aside' }, t('rv.noLinesNote')), firstLook(),
+    if (tabs.querySelector(`[value=${mode}]`)) tabs.querySelector(`[value=${mode}]`).checked = true;
+    const head = () => h('header', { class: 'sheet-h' }, h('div', { class: 'rv-title' }, h('h1', { id: 'mtitle' }, m.title), out ? null : h('button', { class: 'link small', type: 'button', id: 'edit-title', onclick: editTitle }, t('rv.titleEdit'))), h('span', { class: 'sheet-date' }, fmtDate(m.date)));
+    paper.classList.toggle('previewing', out);
+    if (out) { drawBar(); paper.style.minHeight = ''; drawReading(head); return; }
+    turn++;
+    const notes = h('div', { class: 'rv-notes', id: 'rv-notes' }, h('div', { class: 'rv-warn', id: 'rv-warn' }, h('p', { class: 'who-line' }, t('rv.warn')), h('p', { class: 'aside' }, t('rv.warnHow'))), D.source.lines?.length ? null : h('p', { class: 'aside' }, t('rv.noLinesNote')), firstLook());
+    const body = [topList(),
         h('p', { class: 'legend' }, h('span', { class: 'key' }, h('mark', { class: 'rseal' }, sealMark(), h('span', { class: 'ink' }, t('rv.key'))))),
         h('div', { class: 'minutes', id: 'review' }, groupByTopic({ blocks: R.blocks }).map((g) => {
           const kinds = KIND_ORDER.concat([...new Set(g.blocks.map((b) => b.kind))].filter((k) => !KIND_ORDER.includes(k))), bs = kinds.flatMap((k) => g.blocks.filter((b) => b.kind === k));
-          return h('section', { class: 'topic' }, h('div', { class: 'topic-h' }, h('h2', {}, topicLabel(g.topic) || '—'), isRoomTopic(g.topic) ? null : h('button', { class: 'link small topic-edit', type: 'button', 'aria-label': t('rv.topicEditSr', { x: g.topic }), onclick: () => editTopic(g) }, t('rv.topicEdit'))),
+          return h('section', { class: 'topic', 'data-topic': g.topic }, h('div', { class: 'topic-h' }, h('h2', {}, topicLabel(g.topic) || '—'), isRoomTopic(g.topic) ? null : h('button', { class: 'link small topic-edit', type: 'button', 'aria-label': t('rv.topicEditSr', { x: g.topic }), onclick: () => editTopic(g) }, t('rv.topicEdit'))),
             bs.map((b, i) => point(b, bs[i - 1]?.kind)));
         }), R.blocks.length ? null : h('p', { class: 'muted' }, t('rv.empty')))];
-    paper.replaceChildren(h('article', { class: 'sheet' }, head, h('div', { class: 'sheet-body' }, body.filter(Boolean))), out ? h('span') : h('p', { class: 'rv-hint small muted' }, t('rv.hint')));
-    paper.classList.toggle('previewing', out);
+    paper.replaceChildren(notes, h('article', { class: 'sheet' }, head(), h('div', { class: 'sheet-body' }, body.filter(Boolean))), h('p', { class: 'rv-hint small muted' }, t('rv.hint')));
     drawBar();
-    if (!out) {
-      repanel();
-      const f = focusNext || had; focusNext = null;
-      if (f && f !== 'undo') paper.querySelector(`[data-open="${f}"]`)?.focus({ preventScroll: true });
-    }
+    repanel();
+    const f = focusNext || had; focusNext = null;
+    if (f && f !== 'undo') paper.querySelector(`[data-open="${f}"]`)?.focus({ preventScroll: true });
     scrollTo(0, y);
   }
   paper.addEventListener('click', (e) => {
@@ -327,11 +371,12 @@ export async function screenReview(id, m, { go }) {
     const b = e.target.closest('.rblock'); if (b) select(b.dataset.block);
   });
 
-  view.replaceChildren(h('div', { class: 'rv' }, backLink(again ? `/m/${id}` : '/library', again ? m.title : t('nav.library')),
+  const page = h('div', { class: 'rv' }, backLink(again ? `/m/${id}` : '/library', again ? m.title : t('nav.library')),
     h('div', { class: 'rv-top' }, h('div', {}, h('h2', { class: 'rv-h' }, t(again ? 'rv.hAgain' : 'rv.h')), h('p', { class: 'muted' }, t(again ? 'rv.leadAgain' : 'rv.lead'))), tabs),
-    paper, h('p', { class: 'small rv-del' }, deleteButton(m, go))), selbar, bar);
+    paper, h('p', { class: 'small rv-del' }, deleteButton(m, go)));
+  view.replaceChildren(page, selbar, bar);
   if (wide() && R.blocks.length) cur = groupByTopic({ blocks: R.blocks })[0].blocks.sort((a, z) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(z.kind))[0].id;
-  draw();
+  draw(); swapped?.(page);
 }
 
 export function deleteButton(m, go) {

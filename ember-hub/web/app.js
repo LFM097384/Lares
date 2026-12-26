@@ -1,18 +1,23 @@
 // Ember Hub · 单页应用。所有解密都在浏览器里完成:私钥在 IndexedDB,封存库从 /lib/seal/ 载入(和服务器同一份代码)。
 import { t, getLang, setLang, setHosted } from './i18n.js';
 import * as ks from './keystore.js';
-import { h, esc } from './dom.js';
+import { h } from './dom.js';
 import { mountSprite, sealMark, stampMark, openMark, lineIcon } from './marks.js';
 import { renderMinutes } from './minutes.js';
+import { front, landOn } from './front.js';
 import { landing } from './landing.js';
-import { S, view, sealIdentity, sealArtefact, api, copy, avatar, fmtDate, roleBadge, statusBadge, errorBanner, backLink, useIdentity, ensureSession, ensureKey, myName, backupIdentity, hasBackup, SILENT_NAME, needsCode, useCode, failure, errText } from './core.js';
-import { openBoth, readingSheet, exportList, legend, viewToText } from './reading.js';
+import { S, view, sealIdentity, sealArtefact, api, copy, avatar, fmtDate, roleBadge, statusBadge, errorBanner, backLink, useIdentity, ensureSession, ensureKey, myName, backupIdentity, hasBackup, SILENT_NAME, needsCode, useCode, failure, errText, toast } from './core.js';
+import { openMeeting, readingSheet, exportList, legend } from './reading.js';
 import { screenReview, deleteButton } from './review.js';
 import { screenShare, pendingChanges } from './share.js';
 import { parseLink } from '/lib/seal/link.mjs';
-import { screenPersonal, openSaved } from './personal.js';
-import { startPanel, screenRecord, unfinished, pill, offered } from './record.js';
+import { screenPersonal } from './personal.js';
+import { screenRecord, unfinished, pill, offered } from './record.js';
+import { screenNew } from './start.js';
+import { screenWriting } from './writing.js';
+import { plate, askContext, questionsFrom, renderAnswer, sourcesOf } from './plate.js';
 import { takeAway } from './export.js';
+import './wow-strings.js';
 
 window.emberHubRuns = true; // boot.js: the modules loaded
 mountSprite();
@@ -83,12 +88,12 @@ const countSaved = async () => { S.saved = (await ks.allLinks().catch(() => []))
 function go(path, hash = '', replace = false) { history[replace || path === location.pathname ? 'replaceState' : 'pushState']({}, '', path + hash); route(); scrollTo(0, 0); }
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-link]');
-  if (a && !e.metaKey && !e.ctrlKey && a.origin === location.origin) { e.preventDefault(); go(a.pathname); }
+  if (a && !e.metaKey && !e.ctrlKey && a.origin === location.origin) { e.preventDefault(); go(a.pathname, a.hash); }
 });
 let shownPath = '';
 addEventListener('popstate', () => { if (location.pathname !== shownPath) route(); }); // 页内锚点也会触发 popstate,不必重画
 // 在同一个标签页里粘贴另一条个人链接:地址只有 # 后面变了,浏览器不会重新载入
-addEventListener('hashchange', () => { if (/^\/v\//.test(location.pathname) && /[#&]k=/.test(location.hash)) route(); });
+addEventListener('hashchange', () => { if ((/^\/v\//.test(location.pathname) && /[#&]k=/.test(location.hash)) || /[#&]b=b\d/.test(location.hash)) route(); });
 let routeSeq = 0;
 async function route() {
   if (document.documentElement.dataset.blocked) return; // boot.js has said why nothing can open here
@@ -114,7 +119,9 @@ async function route() {
   if (p === '/about' || (p === '/' && !ok && !S.saved)) return screenLanding();
   if (p === '/welcome') return screenWelcome();
   if (p === '/code' || (needsCode() && ['/new', '/sample', '/ask'].includes(p))) return screenCode(p);
-  if (p === '/new') return screenNew();
+  if (p === '/key') return screenKey(p);
+  if (keyMissing() && ['/new', '/sample', '/ask'].includes(p)) return screenKey(p);
+  if (p === '/new') return screenNew({ go });
   if (p === '/sample') return startSample();
   if (offered() && (m = /^\/record\/([\w-]+)$/.exec(p))) return ok ? screenRecord(m[1], { go }) : screenWelcome();
   if (p === '/ask') return ok ? screenAsk() : screenAskLocked();
@@ -144,6 +151,22 @@ function screenCode(p) {
   } }, h('div', {}, h('label', { class: 'field', for: 'code' }, t('code.label')), input), err, h('div', {}, btn));
   view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, t('code.title')), h('p', { class: 'lead' }, t(p === '/ask' ? 'code.ask' : 'code.new')), form, h('p', { class: 'small muted' }, t('code.reader'))));
   if (!given) input.focus();
+}
+/** 本机运行、还没有 DeepSeek 密钥:在这里粘贴一次。密钥只写进这台电脑上的一个文件,页面上不再显示。 */
+const keyMissing = () => !S.config?.public && S.config?.key === 'missing';
+function screenKey(p) {
+  if (!keyMissing()) return view.replaceChildren(h('div', { class: 'narrow', id: 'key-page' }, h('h1', {}, t('key.has')), h('p', { class: 'lead' }, t('key.hasNote')), h('a', { class: 'btn primary', href: '/new', 'data-link': '' }, t('nav.new'))));
+  const input = h('input', { class: 'input', id: 'ds-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-…' }), err = h('p', { class: 'small err-text', role: 'alert', id: 'key-err' });
+  const btn = h('button', { class: 'btn primary lg', type: 'submit', id: 'key-go' }, t('key.go'));
+  const form = h('form', { class: 'stack', onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = ''; const key = input.value.trim(); if (!key) return input.focus();
+    btn.disabled = true; btn.textContent = t('key.going');
+    try { await api('/api/key', { method: 'PUT', body: { key } }); input.value = ''; S.config = await api('/api/config'); toast(t('key.ok')); p === '/key' ? go('/new') : route(); }
+    catch (x) { const k = `key.e.${x.code}`; err.textContent = t(k) === k ? errText(x) : t(k); btn.disabled = false; btn.textContent = t('key.go'); input.focus(); }
+  } }, h('div', {}, h('label', { class: 'field', for: 'ds-key' }, t('key.label')), input), err, h('div', { class: 'row' }, btn, h('a', { class: 'btn ghost', href: '/library', 'data-link': '' }, t('key.later'))));
+  view.replaceChildren(h('div', { class: 'narrow', id: 'key-page' }, h('h1', {}, t('key.h')), h('p', { class: 'lead' }, t('key.lead')),
+    h('ol', { class: 'key-steps' }, h('li', {}, t('key.s1'), ' ', h('a', { href: 'https://platform.deepseek.com/api_keys', target: '_blank', rel: 'noreferrer noopener' }, 'platform.deepseek.com')), h('li', {}, t('key.s2')), h('li', {}, t('key.s3'))), form, h('p', { class: 'small muted explain' }, t('key.where'))));
+  input.focus();
 }
 async function startSample() {
   view.replaceChildren(h('p', { class: 'muted' }, t('lib.sampling')));
@@ -190,13 +213,15 @@ async function screenDemo(slug) {
 async function screenLibrary() {
   view.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
   const [{ meetings, publicShares }, saved] = [S.user ? await api('/api/meetings') : { meetings: [], publicShares: [] }, await ks.allLinks().catch(() => [])];
+  const countsOf = (m) => [m.decisions ? t(m.decisions === 1 ? 'lib.dec1' : 'lib.dec', { n: m.decisions }) : '', m.todos ? t(m.todos === 1 ? 'lib.todo1' : 'lib.todo', { n: m.todos }) : ''].filter(Boolean).join(t('list.sep'));
   const card = (m) => h('li', {}, h('a', { class: 'entry', href: `/m/${m.id}`, 'data-link': '', 'data-meeting': m.id },
     h('span', { class: 'd' }, fmtDate(m.date)),
     h('span', { class: 't' }, m.title),
-    h('span', { class: 'foot' }, roleBadge(m), m.organiser && m.flow !== 'links' ? h('span', { class: 'muted small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null),
+    h('span', { class: 'foot' }, m.decisions || m.todos ? h('span', { class: 'muted small', 'data-counts': '' }, countsOf(m)) : null, roleBadge(m), m.organiser && m.flow !== 'links' ? h('span', { class: 'muted small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null),
     statusBadge(m.status)));
   const own = meetings.length || S.user || !saved.length, left = await unfinished();
-  view.replaceChildren(h('div', {}, left,
+  const slip = meetings.some((m) => m.status === 'ready') || saved.length ? plate() : null;
+  view.replaceChildren(h('div', { class: slip ? 'lib' : 'lib alone' }, h('div', { class: 'lib-main' }, left,
     h('div', { class: 'section-h first' }, h('h1', {}, t('lib.title')), h('a', { class: `btn ${own ? 'primary' : ''}`, href: '/new', 'data-link': '' }, t('lib.new'))),
     meetings.length ? h('ul', { class: 'ledger', id: 'meetings' }, meetings.map(card)) : !saved.length ? h('div', { class: 'empty' }, sealMark('big'), h('p', { class: 'empty-t' }, t('lib.empty')), h('div', { class: 'row' }, h('a', { class: 'btn', id: 'try-sample', href: '/sample', 'data-link': '' }, t('lib.sample'))), h('p', { class: 'small muted' }, t('lib.sampleNote'))) : null,
     saved.length ? [meetings.length ? h('div', { class: 'section-h' }, h('h2', {}, t('lib.saved')), h('span', { class: 'small muted' }, t('lib.savedNote'))) : h('p', { class: 'muted' }, t('lib.savedNote')),
@@ -204,141 +229,25 @@ async function screenLibrary() {
         h('span', { class: 'd' }, fmtDate(r.date)), h('span', { class: 't' }, r.title), h('span', { class: 'foot' }, h('span', { class: 'badge' }, t('lib.yourLink')))))))] : null,
     publicShares.length ? [h('div', { class: 'section-h' }, h('h2', {}, t('lib.public')), h('span', { class: 'small muted' }, t('lib.publicNote'))),
       h('ul', { class: 'ledger', id: 'shares' }, publicShares.map((s) => h('li', {}, h('a', { class: 'entry', href: `/p/${s.token}`, 'data-link': '' },
-        h('span', { class: 'd' }, fmtDate(s.date)), h('span', { class: 't' }, s.title), h('span', { class: 'foot' }, h('span', { class: 'badge' }, t('role.outsider')))))))] : null));
+        h('span', { class: 'd' }, fmtDate(s.date)), h('span', { class: 't' }, s.title), h('span', { class: 'foot' }, h('span', { class: 'badge' }, t('role.outsider')))))))] : null), slip));
 }
 
-// ---------- 3. 新会议 ----------
-const stepStart = new Map(); // `${meetingId}:${step}` → 开始时间(给进度条计时)
-function progressList(steps, id = '') {
-  return h('ul', { class: 'progress', id: 'progress' }, steps.map((s) => {
-    const k = `${id}:${s.name}`;
-    if (s.state === 'active' && !stepStart.has(k)) stepStart.set(k, Date.now());
-    return h('li', { class: s.state, 'data-step': s.name }, h('span', { class: 'ic' }, s.state === 'done' ? lineIcon('check') : s.state === 'error' ? '!' : ''),
-      h('div', { style: 'flex:1' }, t(`step.${s.name}`), s.state === 'active' && t(`step.hint.${s.name}`) !== `step.hint.${s.name}` ? h('div', { class: 'small muted' }, t(`step.hint.${s.name}`)) : null),
-      s.state === 'active' ? h('span', { class: 'small muted elapsed', 'data-since': stepStart.get(k) }, '0s') : null);
-  }));
-}
-function failBanner(id, err, canRetry) {
-  const b = h('div', { class: 'banner warn', id: 'failed', role: 'alert' }, err === 'budget' && S.config?.public ? t('e.budget') : t('m.error', { e: err === 'interrupted' ? t('m.interrupted') : err }));
-  if (canRetry) b.append(' ', h('button', { class: 'btn sm', id: 'retry', onclick: async (e) => { e.target.disabled = true; e.target.textContent = t('m.retrying'); try { await api(`/api/meetings/${id}/retry`, { method: 'POST' }); } catch (x) { b.append(' ', errText(x)); return; } screenMeeting(id); } }, t('m.retry')));
-  return b;
-}
-function watchProgress(id, box, onReady, canRetry = false) {
-  const es = new EventSource(`/api/meetings/${id}/events`);
-  const tick = setInterval(() => { if (!box.isConnected) { clearInterval(tick); es.close(); return; } for (const el of box.querySelectorAll('.elapsed')) el.textContent = `${Math.round((Date.now() - Number(el.dataset.since)) / 1000)}s`; }, 500);
-  es.onmessage = (ev) => {
-    const p = JSON.parse(ev.data);
-    if (p.type === 'peek') return;
-    box.replaceChildren(progressList(p.steps, id), p.status === 'error' ? failBanner(id, p.error, canRetry) : h('p', { class: 'small muted', style: 'margin:12px 0 0' }, t('step.note')));
-    if (p.status !== 'processing') { es.close(); clearInterval(tick); if (p.status === 'ready' || p.status === 'review') onReady(); }
-  };
-  return es;
-}
-async function screenNew() {
-  const { importer, readFile, fromFileName, ACCEPT } = await import('./import.js'); // most visitors only read a link: they never load this
-  if (location.pathname !== '/new') return;
-  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  const title = h('input', { class: 'input', id: 'title', placeholder: t('new.mtitlePh'), maxlength: 120 });
-  const date = h('input', { class: 'input', id: 'date', type: 'date', value: today });
-  const lang = h('select', { class: 'input', id: 'mlang' }, h('option', { value: 'auto' }, t('new.langAuto')), h('option', { value: 'zh' }, '中文'), h('option', { value: 'en' }, 'English'));
-  const ta = h('textarea', { class: 'input', id: 'transcript', placeholder: t('new.pastePh'), 'aria-label': t('new.paste'), spellcheck: 'false' });
-  const fileIn = h('input', { type: 'file', accept: ACCEPT, class: 'hidden', id: 'file' });
-  const fname = h('div', { class: 'small', id: 'fname' });
-  const drop = h('div', { class: 'drop', id: 'drop' }, h('p', { class: 'drop-t' }, t('new.drop')), h('button', { class: 'btn', type: 'button', id: 'pick', onclick: () => fileIn.click() }, t('new.pick')), h('p', { class: 'small muted' }, t('im.files')), fname);
-  const detect = h('div', { id: 'detect', 'aria-live': 'polite' });
-  const me = h('select', { class: 'input', id: 'me-seat' });
-  const go_ = h('button', { class: 'btn primary lg', id: 'process', type: 'button' }, t('new.go'));
-  const err = h('div', { class: 'small err-text', role: 'alert' });
-  const rest = h('div', { class: 'stack', id: 'new-rest', hidden: true });
-  let timer, speakers = [], touched = false, chose = false, dated = false;
-  title.oninput = () => { touched = true; }; date.oninput = () => { dated = true; };
-  me.onchange = () => { chose = true; };
-  const imp = importer({ box: detect, onchange: () => whoIsMe() });
-  const loadFile = async (f) => {
-    fname.textContent = f.name; err.textContent = '';
-    let text; try { text = await readFile(f); } catch (e) { ta.value = ''; ta.classList.remove('filled'); rest.hidden = false; form.hidden = true; imp.say(e.message); return; }
-    const said = fromFileName(f.name); ta.value = text; if (!touched) title.value = said.title; 
-    preview(said.date);
-  };
-  ta.onpaste = (e) => { const f = e.clipboardData?.files[0]; if (f && !e.clipboardData.getData('text/plain')) { e.preventDefault(); loadFile(f); } };
-  fileIn.onchange = () => fileIn.files[0] && loadFile(fileIn.files[0]);
-  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
-  drop.ondragleave = () => drop.classList.remove('over');
-  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) loadFile(f); };
-  function preview(named = null) { // named: the date in the file name
-    err.textContent = '';
-    if (!ta.value.trim()) { rest.hidden = true; speakers = []; imp.clear(); return; }
-    imp.read(ta.value);
-    const heading = /^\uFEFF?\s*#\s+([^\n(（]{2,90})/.exec(ta.value.slice(0, 400))?.[1]; // 纯文本第一行的「# 标题」
-    if (!touched && heading) title.value = heading.trim();
-    if (!dated) date.value = named || imp.date() || today;
-    whoIsMe(); form.hidden = !imp.ready();
-    rest.hidden = false; ta.classList.add('filled');
-  }
-  function whoIsMe() { // 名字一填好,这里也跟着变
-    speakers = imp.speakers();
-    const was = chose ? me.value : null;
-    me.replaceChildren(h('option', { value: '?', disabled: true, selected: true, hidden: true }, t('new.mePick')), h('option', { value: '' }, t('new.meNone')), ...speakers.map((s) => h('option', { value: s.label }, s.name)));
-    const mine = speakers.find((s) => s.label === was) || speakers.find((s) => s.name === S.user?.name); if (mine) me.value = mine.label; else if (was === '') me.value = '';
-  }
-  ta.oninput = () => { clearTimeout(timer); timer = setTimeout(() => preview(), 350); };
-  go_.onclick = async () => {
-    err.textContent = '';
-    if (!ta.value.trim()) { err.textContent = t('new.needText'); return; }
-    const unclear = imp.blocked(); if (unclear) { err.textContent = unclear; (detect.querySelector('input') || ta).focus(); return; }
-    if (!title.value.trim()) { err.textContent = t('new.needTitle'); title.focus(); return; }
-    if (speakers.length && me.value === '?') { err.textContent = t('new.needMe'); me.focus(); return; }
-    go_.disabled = true;
-    try {
-      await ensureKey();
-      const m = await api('/api/meetings', { method: 'POST', body: { title: title.value, date: date.value, lang: lang.value, ...imp.result(me.value) } });
-      go(`/m/${m.id}`);
-    } catch (e) { err.textContent = e.code === 'empty_transcript' ? t('new.noSpeakers') : errText(e); go_.disabled = false; }
-  };
-  const form = h('div', { class: 'stack' },
-    h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'title' }, t('new.mtitle')), title, h('p', { class: 'small muted hint' }, t('new.titleHint'))), h('div', {}, h('label', { class: 'field', for: 'date' }, t('new.date')), date)),
-    h('div', { class: 'grid-2' }, h('div', {}, h('label', { class: 'field', for: 'me-seat' }, t('new.me')), me, h('p', { class: 'small muted hint' }, t('new.meHint'))), h('div', {}, h('label', { class: 'field', for: 'mlang' }, t('new.lang')), lang)),
-    h('div', { class: 'row' }, go_, err), h('p', { class: 'small muted', id: 'new-privacy' }, t('new.privacy'), ' ', h('a', { href: '/about', target: '_blank' }, t('new.privacyMore'))));
-  rest.append(detect, form);
-  view.replaceChildren(h('div', { class: 'narrow stack' },
-    h('div', {}, h('h1', {}, t(offered() ? 'rec.newTitle' : 'new.title')), h('p', { class: 'lead', style: 'margin-bottom:0' }, t(offered() ? 'rec.newLead' : 'new.lead'))),
-    startPanel({ go }),
-    offered() && h('div', { class: 'panel', id: 'import' }, h('h2', {}, t('rec.or')), h('p', { class: 'small muted', style: 'margin:0' }, t('rec.orNote'))),
-    drop, fileIn, h('div', {}, h('label', { class: 'field', for: 'transcript' }, t('new.paste')), ta), rest));
-}
-
-// ---------- 打开封存纪要(浏览器内解密) ----------
-async function openMeeting(id, version) {
-  const k = `${id}:${version}`;
-  if (S.opened.has(k)) return S.opened.get(k);
-  const a = await api(`/api/meetings/${id}/artefact`);
-  const r = await openBoth(a, S.identity);
-  S.opened.set(k, r);
-  return r;
-}
 // ---------- 4. 会议视图 ----------
-async function screenMeeting(id, sub) {
-  view.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
+async function screenMeeting(id, sub, from = {}) { // from.swapped: the writing page is on the screen and turns into what comes next
+  if (!from.swapped) view.replaceChildren(h('p', { class: 'muted' }, t('common.loading')));
   let m;
   try { m = await api(`/api/meetings/${id}`); } catch (e) { view.replaceChildren(h('div', { class: 'narrow' }, backLink('/library', t('nav.library')), e.status === 404 ? h('div', { class: 'banner warn' }, t('m.notFound')) : errorBanner(e))); return; }
   const mineLinks = m.organiser && m.flow === 'links' && ['review', 'ready'].includes(m.status);
   if (mineLinks && sub === 'share') return screenShare(id, m, { go });
-  if (mineLinks && (sub === 'edit' || m.status === 'review')) return screenReview(id, m, { go });
+  if (mineLinks && (sub === 'edit' || m.status === 'review')) return screenReview(id, m, { go, swapped: from.swapped });
   const back = backLink('/library', t('nav.library'));
   const head = h('div', { class: 'mhead' }, back, h('h1', { id: 'mtitle' }, m.title), h('div', { class: 'row' }, h('span', { class: 'muted' }, fmtDate(m.date)), roleBadge(m), statusBadge(m.status)));
   if (m.status === 'review') { view.replaceChildren(h('div', { class: 'narrow' }, head, h('div', { class: 'banner' }, t('m.review')))); return; }
-  if (m.status !== 'ready') {
-    const box = h('div', { class: 'panel', 'aria-live': 'polite' });
-    view.replaceChildren(h('div', { class: 'narrow' }, head, h('h2', {}, t('step.title')), box, m.status === 'error' && m.organiser ? h('p', { class: 'small rv-del' }, t('m.failedKeeps'), ' ', deleteButton(m, go)) : null));
-    box.append(progressList(m.steps, id));
-    if (m.status === 'processing') watchProgress(id, box, () => screenMeeting(id), !!m.organiser);
-    else box.append(failBanner(id, m.error, !!m.organiser));
-    return;
-  }
+  if (m.status !== 'ready') return screenWriting(id, m, { done: (next) => screenMeeting(id, null, next), remove: () => deleteButton(m, go) });
   let opened;
   try { opened = await openMeeting(id, m.version); } catch (e) { view.replaceChildren(head, errorBanner(e)); return; }
   const links = m.flow === 'links', said = opened.mine.attributions.length > 0;
-  const { tabs, article } = readingSheet({ opened, title: m.title, date: m.date, role: roleBadge(m), roleKey: m.role, who: t(m.role === 'organiser' && links ? (said ? 'm.who.organiserLinksSpoke' : 'm.who.organiserLinks') : `m.who.${m.role}`) });
+  const { tabs, article } = readingSheet({ opened, title: m.title, date: m.date, role: roleBadge(m), roleKey: m.role, meetingId: id, who: t(m.role === 'organiser' && links ? (said ? 'm.who.organiserLinksSpoke' : 'm.who.organiserLinks') : `m.who.${m.role}`) });
   const side = h('aside', { class: 'side', 'aria-label': t('m.export') });
   if (m.organiser && links) side.append(h('section', {}, h('h2', { class: 'label' }, t('m.sendOut')), h('div', { class: 'side-list' }, h('a', { class: 'btn', id: 'to-share', href: `/m/${id}/share`, 'data-link': '' }, t('m.toLinks')), h('a', { class: 'btn', id: 'to-edit', href: `/m/${id}/edit`, 'data-link': '' }, t('m.toEdit')))));
   side.append(...exportList({ opened, title: m.title }, h('a', { class: 'btn', href: '/ask', 'data-link': '' }, t('m.askThis'))));
@@ -347,7 +256,7 @@ async function screenMeeting(id, sub) {
   if (m.organiser && !links) side.append(convertBox(m));
   if (m.organiser) side.append(h('p', { class: 'small' }, deleteButton(m, go)), m.expiresAt ? h('p', { class: 'small muted', id: 'm-expires' }, t('sh.expires', { date: fmtDate(m.expiresAt.slice(0, 10), { weekday: null }) })) : '');
   const pending = h('div');
-  view.replaceChildren(h('div', { class: 'layout' }, h('div', {}, back, pending, tabs, article), side));
+  view.replaceChildren(h('div', { class: 'layout' }, h('div', {}, back, pending, tabs, article), side)); landOn(view);
   if (m.organiser && links) pendingChanges(id, m).then((any) => { if (any && pending.isConnected) pending.replaceChildren(h('div', { class: 'banner', id: 'pending' }, t('m.pending'), ' ', h('a', { href: `/m/${id}/share`, 'data-link': '' }, t('m.pendingGo')))); }).catch((e) => console.warn(e));
 }
 /** 旧会议:可以改成每人一条链接。不催,说清楚会变什么。 */
@@ -435,51 +344,24 @@ async function screenSeat(token) {
 }
 
 // ---------- 6. 问答 ----------
-async function buildContext() {
-  const { meetings, publicShares } = await api('/api/meetings');
-  const ctx = [];
-  for (const m of meetings.filter((x) => x.status === 'ready')) {
-    const d = await api(`/api/meetings/${m.id}`);
-    const { mine } = await openMeeting(m.id, d.version);
-    ctx.push({ meetingId: m.id, title: m.title, date: m.date, href: `/m/${m.id}`, text: viewToText(mine) });
-  }
-  for (const s of publicShares) {
-    const { artefact } = await api(`/api/public/${s.token}`);
-    ctx.push({ meetingId: `p:${s.token}`, title: s.title, date: s.date, href: `/p/${s.token}`, text: viewToText(await sealArtefact.openArtefact(artefact, null, { signer: S.config.ember })) });
-  }
-  const have = new Set(meetings.map((m) => m.id));
-  for (const rec of await ks.allLinks().catch(() => [])) {
-    if (have.has(rec.meetingId)) continue;
-    const o = await openSaved(rec).catch(() => null); // 会议删了、或者链接失效了:这一场就不带
-    if (o) ctx.push({ meetingId: `v:${rec.meetingId}`, title: o.mine.meta.title, date: o.mine.meta.date, href: `/v/${rec.meetingId}`, text: viewToText(o.mine) });
-  }
-  return ctx;
-}
 function screenAskLocked() {
   const btn = h('button', { class: 'btn primary lg', id: 'ask-key', type: 'button', onclick: async () => { btn.disabled = true; try { await ensureKey(); route(); } catch (e) { btn.disabled = false; btn.after(errorBanner(e)); } } }, t('ask.makeKey'));
   view.replaceChildren(h('div', { class: 'narrow' }, h('h1', {}, t('ask.title')), h('p', { class: 'lead' }, t('ask.locked')), btn, h('p', { class: 'small muted explain' }, t('ask.lockedNote'))));
 }
-function renderAnswer(text, refs) {
-  const byRef = new Map(refs.map((r) => [r.ref, r]));
-  const lines = esc(text).split('\n');
-  let html = '', inList = false;
-  for (const l of lines) {
-    const li = /^\s*[-*•]\s+(.*)$/.exec(l);
-    if (li && !inList) { html += '<ul>'; inList = true; }
-    if (!li && inList) { html += '</ul>'; inList = false; }
-    html += li ? `<li>${li[1]}</li>` : `${l}\n`;
-  }
-  if (inList) html += '</ul>';
-  html = html.replace(/\n+<ul>/g, '<ul>').replace(/<\/ul>\n+/g, '</ul>');
-  return html.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[(M\d+)\]/g, (all, r) => byRef.has(r) ? `<a class="cite" href="${esc(byRef.get(r).href)}" data-link title="${esc(byRef.get(r).title)}">${r}</a>` : all);
-}
+const localDay = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 async function screenAsk() {
   const chat = h('div', { class: 'chat', id: 'chat', 'aria-live': 'polite' });
   const input = h('input', { id: 'question', placeholder: t('ask.ph'), 'aria-label': t('ask.title'), autocomplete: 'off' });
   const send = h('button', { class: 'btn primary', id: 'ask-send' }, t('ask.send'));
   const notice = h('div', { class: 'notice', id: 'ask-notice' }, h('p', { class: 'notice-t' }, t('ask.notice')), h('p', { class: 'small muted', id: 'ask-count' }, t('ask.loading')));
-  let ctxP = buildContext().then((c) => { notice.querySelector('#ask-count').textContent = t('ask.noticeMore', { n: c.length }); return c; });
-  const examples = h('div', { class: 'examples' }, ['ask.ex1', 'ask.ex2', 'ask.ex3'].map((k) => h('button', { class: 'btn sm', onclick: () => { input.value = t(k); ask(); } }, t(k))));
+  const examples = h('div', { class: 'examples', id: 'ask-examples', 'aria-busy': 'true' });
+  const ctxP = askContext().then((c) => {
+    notice.querySelector('#ask-count').textContent = t('ask.noticeMore', { n: c.length });
+    const qs = c.length ? questionsFrom(c) : [];
+    examples.replaceChildren(...qs.map((q) => h('button', { class: 'q', type: 'button', onclick: () => { input.value = q; ask(); } }, h('span', {}, q)))); examples.setAttribute('aria-busy', 'false');
+    if (!c.length) document.getElementById('ask-empty')?.replaceChildren(t('ask.nothing'));
+    return c;
+  });
   const drawHistory = () => { chat.replaceChildren(...S.chat.map((x) => x.el)); if (S.chat.length) { examples.classList.add('hidden'); document.getElementById('ask-empty')?.classList.add('hidden'); } };
   async function ask() {
     const q = input.value.trim(); if (!q) return;
@@ -490,10 +372,9 @@ async function screenAsk() {
     const a = h('div', { class: 'msg a', 'data-answer': '' }, bodyEl, srcEl);
     S.chat.push({ el: h('div', { class: 'msg q' }, q) }, { el: a });
     drawHistory();
-    const refs = ctx.map((c, i) => ({ ref: `M${i + 1}`, ...c }));
     let text = '';
     try {
-      const res = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, context: ctx.map(({ meetingId, title, date, text: tx }) => ({ meetingId, title, date, text: tx })) }) });
+      const res = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, today: localDay(), context: ctx.map(({ id, title, date, text: tx }) => ({ meetingId: id, title, date, text: tx })) }) });
       if (!res.ok) throw failure(res.status, await res.json().catch(() => ({})));
       const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
       for (;;) {
@@ -503,13 +384,11 @@ async function screenAsk() {
         while ((i = buf.indexOf('\n\n')) >= 0) {
           const line = buf.slice(0, i).replace(/^data:\s*/, ''); buf = buf.slice(i + 2);
           const ev = JSON.parse(line);
-          if (ev.delta) { text += ev.delta; bodyEl.innerHTML = renderAnswer(text, refs); }
+          if (ev.delta) { text += ev.delta; bodyEl.innerHTML = renderAnswer(text, ctx).html; }
           if (ev.error) throw failure(500, { error: ev.error });
           if (ev.done) {
             bodyEl.classList.remove('caret');
-            const cited = ev.cited.map((c) => refs.find((r) => r.ref === c.ref)).filter(Boolean);
-            const chips = cited.map((r) => h('a', { class: 'src', href: r.href, 'data-link': '', 'data-source': r.meetingId }, h('b', {}, r.ref), r.title, h('span', { class: 'muted' }, r.date)));
-            srcEl.replaceChildren(h('span', { class: 'small muted' }, t('ask.sources')), ...(chips.length ? chips : [h('span', { class: 'small muted' }, t('ask.noSources'))]));
+            srcEl.replaceChildren(...sourcesOf(renderAnswer(text, ctx).notes));
           }
         }
       }
@@ -534,6 +413,7 @@ async function screenPublic(token) {
     h('article', { class: 'sheet' },
       h('header', { class: 'sheet-h' }, h('h1', { id: 'ptitle' }, v.meta.title), h('span', { class: 'sheet-date' }, fmtDate(v.meta.date)), h('div', { class: 'sheet-role' }, h('span', { class: 'badge' }, t('pub.title')))),
       h('div', { class: 'sheet-body' },
+        front(v, { outsider: true }),
         h('p', { class: 'who-line' }, t('pub.rule')),
         h('p', { class: 'aside', id: 'who-note', 'data-role': 'outsider' }, t('m.who.outsider')),
         h('div', { class: 'legend' }, legend(v)),
@@ -541,6 +421,7 @@ async function screenPublic(token) {
         h('p', { class: 'print-only' }, t('p.notePublic'))),
       h('footer', { class: 'signed' }, stampMark(), h('span', {}, t('pub.signed')))),
     S.user ? null : h('p', { class: 'after' }, h('a', { class: 'btn', href: '/about', 'data-link': '' }, t('nav.about')))));
+  landOn(view);
 }
 
 window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); });
