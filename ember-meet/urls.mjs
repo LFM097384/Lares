@@ -120,3 +120,19 @@ export function matchMeetingUrl(input) {
   }
   return null;
 }
+
+/// 只有 Ember Hub(webroom.mjs / jitsiroom.mjs)会进的平台;desk 和 CLI 不认
+export const MORE_PLATFORMS = Object.freeze([
+  { platform: 'zoom', of: zoomOf, label: 'Zoom' },
+  { platform: 'lark', of: larkOf, label: '飞书会议' },
+  { platform: 'dingtalk', of: dingtalkOf, label: '钉钉会议' },
+  { platform: 'jitsi', of: jitsiOf, label: 'Jitsi' },
+]);
+/// 和 matchMeetingUrl 一样,但认识全部平台;不认识 → null
+export function anyMeetingUrl(input) {
+  let u;
+  try { u = input instanceof URL ? input : new URL(String(input)); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  for (const p of [...PLATFORMS, ...MORE_PLATFORMS]) { const r = p.of(u); if (r) return { label: p.label, ...r }; }
+  return null;
+}

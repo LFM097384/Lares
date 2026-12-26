@@ -31,7 +31,7 @@ export function timeOf(text) {
     const t = [...rest.matchAll(/(上午|下午|晚上|凌晨|中午)?\s*(\d{1,2})[:：](\d{2})(?::\d{2})?\s*(AM|PM|上午|下午|晚上)?/gi)].filter((x) => Number(x[2]) < 24 && Number(x[3]) < 60);
     if (!t.length || mo < 1 || mo > 12 || d < 1 || d > 31) continue;
     const off = offsetOf(s), start = at(y, mo, d, hour(t[0][2], t[0][1] || t[0][4]), Number(t[0][3]), off);
-    let end = t[1] ? at(y, mo, d, hour(t[1][2], t[1][1] || t[1][4]), Number(t[1][3]), off) : null;
+    let end = t[1] ? at(y, mo, d, hour(t[1][2], t[1][1] || t[1][4] || t[0][1]), Number(t[1][3]), off) : null;
     if (end && end <= start) end = new Date(+end + 86_400_000); // past midnight
     if (end && end - start > 14 * 3600_000) end = null;
     return { start: start.toISOString(), end: end?.toISOString() ?? null, day: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` };
@@ -52,6 +52,6 @@ export function parseInvite(input) {
   if (!found) { if (bad) throw bad; return null; }
   let password = line(text, /(?:会议密码|入会密码|密码|Passcode|Password)\s*[：:]\s*(\S{1,32})/i);
   if (!password && found.link) password = new URL(found.link).searchParams.get('p');
-  const title = line(text, /(?:会议主题|主题|Topic|Subject|标题)\s*[：:]\s*(.+)/i);
+  const title = line(text, /(?:会议主题|主题|Topic|Subject|标题|^视频会议|\n视频会议)\s*[：:]\s*(.+)/i);
   return { platform: found.platform, label: found.label, link: found.link, code: found.code ?? code, key: found.meetingKey, room: found.room, password, title: title?.slice(0, 120) || null, ...(timeOf(text) || { start: null, end: null, day: null }) };
 }
