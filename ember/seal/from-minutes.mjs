@@ -40,6 +40,9 @@ const MONEY = [new RegExp(`(?:[¥￥$€£]\\s*)${N}(?:\\s*(?:万|亿|k|m|bn|mil
 const RATE = new RegExp(`(?:百分之${N}|${N}\\s*(?:%|％|个点|percent\\b|per cent\\b))|[一二三四五六七八九\\d.]{1,3}折`, 'gi');
 const FINANCE = /利润|毛利|净利|营收|收入|成本|折|涨价|降价|提价|报价|价格|房租|月租|租金|佣金|提成|预算|股份|股权|持股|回款|薪|margin|profit|revenue|discount|budget|price|cost|equity|commission|rent\b/i;
 const CONTACT = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|(?<!\d)(?:\+?86[- ]?)?1[3-9]\d(?:[- ]?\d{4}){2}(?!\d)|(?<![\d.,-])(?!20\d\d-\d\d-\d\d)\+?\d[\d ()-]{8,16}\d(?![\d.,-])|(?<!\d)\d{17}[\dXx](?!\d)/gu;
+// a firm or a hospital somebody visits, sells to or buys from; the model finds these too, but not every time
+const PARTNER = /(?:对|与|和|跟|同|给|向|找|拜访|走访|客户|供应商|合作方|甲方|乙方)(?:了)?([\u4e00-\u9fff]{2,4}?(?:医院|集团|科技|物流|银行|公司|股份|药业|地产))/g;
+const partnersIn = (s) => [...String(s).matchAll(PARTNER)].map((m) => m[1]).filter((n) => !/^(?:分|子|总|本|我|贵|该|其他|别的|这|那|两|几|各|外包|快递|第三方|搬家|母|兄弟|上市|客户|供应|合作|物业|广告|一家|某)|分公司$/.test(n));
 const cue = (s) => hasPersonalCue(/(?:住|去|到|在|进|送)(?:了)?医院|住院/.test(s) ? s : String(s).replace(/医院/g, '')) && !/^(?:奖金|工资)(?:制度|方案)$/.test(s);
 
 const SORT = `You prepare minutes that another AI wrote, so that they can be sent to people who were not in the meeting. You get numbered SENTENCES of these minutes. Names that are already known are tokens such as [Person 2] or [人物2]. You do not rewrite anything; you only point at things. Return:
@@ -175,7 +178,7 @@ export async function processMinutes({ text, title = 'Meeting', date = null, lan
     if (it.whole) return;
     const s = it.text, rule = (t, c) => ({ t, c, by: 'backstop' }), clean = (l) => l.filter((p) => p.t.trim() && !/\[(?:room-only|name) /.test(p.t) && s.includes(p.t));
     const long = (t) => t.length > (cjk(t) ? 14 : 34);
-    const pts = clean([...points.filter((p) => !long(p.t)), ...MONEY.flatMap((re) => s.match(re) || []).map((t) => rule(t, 'internal')), ...(FINANCE.test(s) ? s.match(RATE) || [] : []).map((t) => rule(t, 'internal')), ...(s.match(CONTACT) || []).map((t) => rule(t, 'identifying'))]);
+    const pts = clean([...points.filter((p) => !long(p.t)), ...MONEY.flatMap((re) => s.match(re) || []).map((t) => rule(t, 'internal')), ...partnersIn(s).map((t) => rule(t, 'internal')), ...(FINANCE.test(s) ? s.match(RATE) || [] : []).map((t) => rule(t, 'internal')), ...(s.match(CONTACT) || []).map((t) => rule(t, 'identifying'))]);
     const phr = clean([...phrases, ...points.filter((p) => long(p.t)), ...personalSpans(s).filter(cue).map((t) => rule(t, 'personal')), ...SECRET_TOPICS.flatMap((re) => s.match(re)?.[0] || []).map((t) => rule(t, 'internal'))]);
     if (!pts.length && !phr.length) return;
     const why = (sp) => { const l = [...phr, ...pts].filter((p) => p.t.includes(sp) || sp.includes(p.t)), m = l.find((p) => p.by === 'model'), b = l.find((p) => p.by === 'backstop'); return { category: (l.find((p) => p.c === 'personal') || m || b)?.c || 'internal', by: m && b ? 'both' : m ? 'model' : 'backstop' }; };

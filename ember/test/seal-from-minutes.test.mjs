@@ -23,7 +23,7 @@ test('minutes: recognised in every layout, transcripts are not; tasks keep their
   assert.deepEqual(e, [['Book the room by Friday.', ['Tom', 'Lucy']], ['Everyone to read the plan.', []]]);
 });
 test('minutes: wording and order stay, names become "somebody", the original line stays with the organiser (rules alone)', async () => {
-  const known = { 'tencent-weekly': ['宏图'], 'lark-smart': ['小周', '投诉她'], 'dingtalk-visit': ['安泰'], 'zoom-summary': ['Brightwell'], 'teams-recap': ['Nordpay'] }; // customers and complaints need the model
+  const known = { 'lark-smart': ['小周', '投诉她'], 'zoom-summary': ['Brightwell'], 'teams-recap': ['Nordpay'] }; // customers and complaints need the model
   for (const c of MINUTES) {
     const r = await measure(c, null);
     assert.deepEqual([r.leaks.filter((x) => !(known[c.id] || []).includes(x)), r.remarksMissed, r.remarksPublic, r.lostWording, r.order, r.byWrong, r.ownersWrong, r.roomLearnsWho], [[], [], [], [], true, [], [], []], c.id);
@@ -55,8 +55,8 @@ test('messages: short for the group, names only on request, own tasks first for 
   assert.match(groupMessage({ ...g, withOwners: true }), /话术（闻静）/);
   const many = groupMessage({ ...g, digest: { ...D, todos: Array.from({ length: 12 }, (_, i) => ({ text: `第 ${i} 件事`, owners: [] })) } }); assert.match(many, /另有 7 项/);
   const mail = mailMessage(g); assert.equal(mail.subject, '会议纪要：周会（12月21日），2 项待办'); assert.ok(!/闻静/.test(mail.body)); assert.ok(!mail.body.includes('…'));
-  const p = personMessage({ ...g, name: '闻静', label: '闻静', url: 'https://h/v/m#k=s' }); assert.match(p, /^闻静，你好：\n《周会（12月21日）》里有你的 1 项待办：\n1\. 周五前整理客服话术\n/); assert.ok(!p.includes('写完规则'));
-  assert.match(personMessage({ ...g, name: '', label: null, url: 'u' }), /^你好：\n《周会/);
+  const p = personMessage({ ...g, name: '闻静', label: '闻静', url: 'https://h/v/m#k=s' }); assert.match(p, /^闻静，你好：\n《周会》（12月21日）里有你的 1 项待办：\n1\. 周五前整理客服话术\n/); assert.ok(!p.includes('写完规则'));
+  assert.match(personMessage({ ...g, name: '', label: null, url: 'u' }), /^你好：\n《周会》（12月21日）的纪要/);
   assert.equal(mailMessage({ ...g, lang: 'en', title: 'Weekly\nsync' }).subject, 'Minutes: Weekly sync (21 December), 2 to-dos');
   assert.deepEqual([dueOf('Send it by Friday.'), dueOf('12月30日前完成'), dueOf('no date')], ['by Friday', '12月30日前', '']);
   assert.equal(clip('Send the long list of all the things we need to the office by 7 January', 40), 'Send the long list of all the things we… (by 7 January)');

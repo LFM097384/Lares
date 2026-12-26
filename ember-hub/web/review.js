@@ -21,7 +21,7 @@ function flagText(f) {
   if (['name-in-public', 'possible-name', 'number-mismatch', 'name-in-title'].includes(f.code)) return t(`f.${f.code}`, { x: tail(f.detail) });
   const k = `f.${f.code}`; return t(k) === k ? f.detail : t(k);
 }
-const MASKED = /\[(?:某[^\]]{1,8}|a figure|date|a role|email|phone|contact)\]/i; // 自动遮掉的词,读起来往往不顺
+const MASKED = /\[(?:某[^\]]{1,8}|a figure|date|a role|handle|email|phone|contact)\]/i; // 自动遮掉的词,读起来往往不顺
 function flagsOf(b) {
   const out = b.flags.filter((f) => !(f.code === 'several-speakers' && f.severity === 'low'));
   const m = MASKED.exec(b.text); if (m) out.push({ code: 'masked-word', severity: 'medium', detail: `: ${m[0]}`, x: m[0] });

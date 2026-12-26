@@ -81,7 +81,7 @@ test('finished minutes: recognised, wording kept, remarks settled before sending
     await p.goto(`${h.base}/m/${id}/edit`); await p.waitForSelector('#mi-remarks'); await p.click('#mi-drop-all'); await p.waitForFunction(() => !document.querySelector('#mi-remarks')); assert.ok(!/心不在焉|圆滑|偷换/.test(await p.textContent('#review')));
     const row = p.locator('.rblock', { hasText: '预售时间太短' }); if (await row.locator('.src-btn').getAttribute('aria-expanded') !== 'true') await row.locator('.src-btn').click(); assert.match(await p.textContent('#quotes'), /高远认为预售时间太短/);
     await p.click('#to-share'); await p.waitForSelector('#people'); await p.click('#publish'); await p.waitForSelector('#group-msg');
-    await p.locator('[data-person="闻静"] [data-copy=message]').click(); assert.match(await clip(), /^闻静，你好：\n《[^》]+》里有你的 1 项待办：\n1\. 周五前整理年货节的客服话术/);
+    await p.locator('[data-person="闻静"] [data-copy=message]').click(); assert.match(await clip(), /^闻静，你好：\n《[^》]+》（12月21日）里有你的 1 项待办：\n1\. 周五前整理年货节的客服话术/);
     assert.ok(!/闻静/.test(await p.textContent('#group-msg'))); await p.check('#sd-names'); assert.match(await p.textContent('#group-msg'), /客服话术（闻静）/); await shot('minutes-share');
     const en = await open(browser, 'en'); await en.p.goto(`${h.base}/new`); await en.p.fill('#transcript', MINUTES[3].text); await en.p.waitForSelector('#minutes-in'); assert.match(await en.p.textContent('#minutes-in'), /written by Zoom/); assert.ok(!/[一-鿿]/.test(await en.p.textContent('#minutes-in')));
     assert.deepEqual([...errors, ...en.errors], []);
