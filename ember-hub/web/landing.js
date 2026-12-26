@@ -14,13 +14,13 @@ let viewer = 'outsider'; // 换语言时保持选中的人
 
 /**
  * landing({seal, actions}) → HTMLElement
- *   note:按钮下面的一句话;seal: {openArtefact}; actions: {attend, bring, sample} 各为 {href, onclick?, link?} 或 null(静态页没有 hub 时)
+ *   note:按钮下面的一句话;seal: {openArtefact}; actions: {bring, sample} 各为 {href, onclick?, link?} 或 null(静态页没有 hub 时)
  */
 export function landing({ seal, actions = {}, note = null }) {
   const zh = getLang() === 'zh';
   const btn = (a, cls, id, label) => (a ? h('a', { class: `btn lg ${cls}`, id, href: a.href, 'data-link': a.link ? '' : null, onclick: a.onclick }, label) : null);
   const buttons = (suffix = '', under = null) => h('div', { class: 'l-actions' },
-    btn(actions.attend, 'primary', `attend${suffix}`, t('l.ctaAttend')), actions.bring ? btn(actions.bring, actions.attend ? '' : 'primary', `bring${suffix}`, t('l.cta')) : btn({ href: '#run' }, 'primary', `bring${suffix}`, t('l.ctaRun')),
+    actions.bring ? btn(actions.bring, 'primary', `bring${suffix}`, t('l.cta')) : btn({ href: '#run' }, 'primary', `bring${suffix}`, t('l.ctaRun')),
     btn(actions.sample, '', `sample${suffix}`, t('l.cta2')), under);
 
   // ---- 示例 ----

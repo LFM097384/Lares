@@ -34,7 +34,8 @@ export async function screenNew({ go }) {
 
   // ---------- the doors ----------
   // First, when the hub offers it (/api/config `attend`): Ember joins the meeting. web/attend.js exports
-  //   attendDoor({ go, step }) → an element for the first door, or null.   step(el) puts el in place of this page's content, step(null) brings the doors back.
+  //   attendDoor({ go, step }) → an element for the first door, or null: .door-h > h2, .door-p, .attend-go (input + button) and, for
+  //   services reached through the user's own account (腾讯会议, 飞书), .attend-accounts with one .way button each.   step(el) puts el in place of this page's content, step(null) brings the doors back.
   const step = (el) => { page.replaceChildren(...(el ? [el] : first)); rise(page.firstChild); scrollTo(0, 0); };
   const attend = S.config?.attend ? await import('./attend.js').then((m) => m.attendDoor({ go, step }), (e) => { console.warn(e); return null; }) : null;
   const rec = recordDoor({ go, onpick: (mode) => { step(recordStep(mode, { go, back: () => step(null) })); page.querySelector('#rec-start')?.focus({ preventScroll: true }); } });

@@ -641,6 +641,8 @@ textarea.rv-ta { min-height: 84px; font: 400 16px/1.6 var(--serif); field-sizing
 .doors { display: grid; grid-template-columns: 1fr 1fr; background: var(--sheet); border: 1px solid var(--line); } .doors.one { grid-template-columns: 1fr; }
 .door { padding: 34px 38px 38px; min-width: 0; display: flex; flex-direction: column; } .door + .door { border-left: 1px solid var(--line); }
 .door.attend { grid-column: 1 / -1; border-bottom: 1px solid var(--line); } .door.attend + .door { border-left: 0; } .doors.brought .attend { display: none; }
+.attend h2 { font-size: 34px; } .attend .door-p { min-height: 0; margin-bottom: 18px; } .attend-go { display: flex; gap: 12px; } .attend-go .input { flex: 1; min-width: 0; height: 54px; font-size: 17px; background: var(--bg); } .attend-go .btn { min-height: 54px; white-space: nowrap; } .attend-accounts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; } .attend-accounts .way { min-height: 0; padding: 11px 18px; } .attend-accounts .way b { font-size: 17px; }
+@media (min-width: 861px) { .doors:not(.brought):not(:has(.attend)) { min-height: clamp(400px, 100vh - 370px, 600px); } .doors:not(.brought) .ways { flex: 1; grid-auto-rows: 1fr; } }
 .door-h { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; } .door h2 { font-size: 28px; margin: 0; } .door-p { font: 400 16.5px/1.6 var(--serif); color: var(--muted); margin: 8px 0 24px; text-wrap: pretty; min-height: 3.2em; }
 .ways { display: grid; gap: 10px; } .way { display: grid; gap: 2px; text-align: left; padding: 17px 20px; border: 1px solid var(--line-2); border-radius: 3px; background: none; cursor: pointer; min-height: 84px; align-content: center; } .way b { font: 500 20px/1.35 var(--serif); } .way small { font-size: 13.5px; color: var(--muted); } .way:hover:not(:disabled) { border-color: var(--ember); box-shadow: inset 0 0 0 1px var(--ember); } .way:disabled { opacity: .5; cursor: default; }
 .door-go { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 14px; } .bring textarea { flex: 1; min-height: 110px; background: var(--bg); }
@@ -686,5 +688,10 @@ textarea.rv-ta { min-height: 84px; font: 400 16px/1.6 var(--serif); field-sizing
   .rec .rec-heard p[data-age="0"] { font-size: 24px; } .rec .rec-heard p { font-size: 17px; grid-template-columns: 42px minmax(0, 1fr); } .rec .rec-heard p[data-age="1"] { font-size: 19px; } .rec .rec-heard { min-height: 220px; }
   .rec-bar .composer-in { flex-wrap: wrap; } .rec-bar .spacer { display: none; } .rec-bar .meters { flex: 1; width: auto; } .rec-bar .rec-time { flex: none; } .rec-bar #rec-pause { flex: 1 0 30%; } .rec-bar #rec-finish { flex: 2 0 50%; } .rec-bar .rec-time { font-size: 34px; min-width: 104px; } .rec { padding-bottom: 90px; } #rec-mini { display: none; }
 }
+/* 示例会议:一栏,每条一行,读起来就是一份纪要 */
+.landing .l-slot { min-height: 0; } .landing .l-slot .minutes { columns: 1; } .landing .l-slot .block { grid-template-columns: 62px minmax(0, 760px) minmax(110px, 1fr); column-gap: 14px; }
+.landing .l-slot .topic { padding-top: 11px; } .landing .l-sheet { padding-top: 16px; padding-bottom: 14px; }
+@media (max-width: 640px) { .landing .l-slot .block { grid-template-columns: minmax(0, 1fr); } }
+
 @media print { .front { border-bottom: 1px solid #999; } .fr-rest, .wr-bar, .ra-tabs, .plate, .cover { display: none !important; } .fr-list li { font-size: 13pt; } }
 @media (prefers-reduced-motion: reduce) { .wr-rail .active i { animation: none !important; } }

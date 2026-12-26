@@ -6,6 +6,8 @@ export const PUBLIC = {
     'err.offline': '连不上服务器。检查一下网络，过一会儿再试。',
     // 谁看得到什么
     'l.note': '导入会议、试样例和用「问答」要有邀请码。收到链接的人不需要。',
+    'l.how1t': '导入文字记录',
+    'l.how1': '支持 Zoom、Teams、Google Meet 等导出的文件，也可以直接粘贴文字，每行写成「姓名：内容」。',
     'l.see1': '这台服务器不是你的电脑。处理会议和发出纪要的时候，它读的是明文，谁说了什么都在里面。运行服务器的人这时有办法看到、也有办法存下来。信不过他，就不要把会议放上来。',
     'l.see2': '转写只放在服务器的内存里，写完草稿就删。中途出错的话最多再留 {hours} 小时，方便你重试；你删掉这场会，它也马上删掉。留给你过目的草稿，是加密给组织者的。',
     'l.can0': '发布以后，服务器存着的是封好的文件，没有打开火漆的钥匙。钥匙在个人链接里，链接中带钥匙的那一段，浏览器不会发给服务器。标题和公开部分是明文，运行服务器的人随时读得到。',
@@ -50,6 +52,8 @@ export const PUBLIC = {
     'footer': 'Ember Hub · test server · minutes are decrypted in your browser',
     'err.offline': 'The server cannot be reached. Check your connection, and try again in a moment.',
     'l.note': 'Importing a meeting, the sample and Ask need an invite code. Opening a link you were sent does not.',
+    'l.how1t': 'Import a transcript',
+    'l.how1': 'Use a file from Zoom, Teams, Google Meet and others, or paste text with one “Name: text” line per turn.',
     'l.see1': 'This server is not your computer. While it processes a meeting, and again when the minutes go out, it works on plain text, including who said what. Whoever runs the server could read it then, or keep a copy. If you do not trust them, do not put a meeting here.',
     'l.see2': 'The transcript is held in the server’s memory only and deleted once the draft is written. If processing fails, it stays for up to {hours} hours so that you can retry; deleting the meeting deletes it at once. The draft kept for review is encrypted for the organiser.',
     'l.can0': 'Once the minutes are published, the server keeps the sealed file and no key to the wax. The keys are in the personal links, and browsers do not send that part of a link to the server. The title and the public part are plain text, and whoever runs the server can read them at any time.',
