@@ -97,6 +97,8 @@ test('2 and 3. the first screen of a copy, and reading it as each person before 
     const { p, errors } = await open(browser, h.base), id = await bring(p, h.base, { title: 'Library board' });
     // who does it, and what comes first: chosen by the organiser, undone like everything else
     assert.ok(await p.locator('[data-pick-owner]').count() >= 1, 'a task without a name offers to add one');
+    // nothing selected: the hint stands below the notice, not on it
+    await p.locator('.rblock.on .src-btn').click(); const [notice, tip] = await Promise.all(['#rv-warn', '.rv-hint'].map((q) => p.locator(q).boundingBox())); assert.ok(tip.y >= notice.y + notice.height, 'the hint overlaps the notice');
     await own(p, 'roof quotes', 'Ada Brook'); await own(p, 'new offer', 'Bram Vos'); assert.match(await p.locator('.rblock', { hasText: 'new offer' }).textContent(), /Owner: Bram Vos/);
     await p.locator('.rblock', { hasText: 'open on Sundays' }).first().locator('.src-btn').click(); await p.click('[data-act=top]'); assert.equal(await p.locator('#rv-front li').count(), 1);
     await p.click('[data-act=top]'); assert.equal(await p.locator('#rv-front li').count(), 0); await p.click('#undo'); assert.equal(await p.locator('#rv-front li').count(), 1);

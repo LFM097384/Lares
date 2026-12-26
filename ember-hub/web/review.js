@@ -356,7 +356,7 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
     paper.classList.toggle('previewing', out);
     if (out) { drawBar(); paper.style.minHeight = ''; drawReading(head); return; }
     turn++; above.replaceChildren(...[split.pairStrip(m, '/edit'), splitAsk()].filter(Boolean));
-    const notes = h('div', { class: 'rv-notes', id: 'rv-notes' }, R.basis === 'minutes' ? pasted.reviewNote({ R, act: (d) => act('remarks', d), select: (b) => { select(b); paper.querySelector(`[data-block="${b}"]`)?.scrollIntoView({ block: 'center' }); } }) : h('div', { class: 'rv-warn', id: 'rv-warn' }, h('p', { class: 'who-line' }, t('rv.warn')), h('p', { class: 'aside' }, t('rv.warnHow'))), D.source.lines?.length ? null : h('p', { class: 'aside' }, t('rv.noLinesNote')), firstLook());
+    const notes = h('div', { class: 'rv-notes', id: 'rv-notes' }, R.basis === 'minutes' ? pasted.reviewNote({ R, act: (d) => act('remarks', d), select: (b) => { select(b); paper.querySelector(`[data-block="${b}"]`)?.scrollIntoView({ block: 'center' }); } }) : h('div', { class: 'rv-warn', id: 'rv-warn' }, h('p', { class: 'who-line' }, t('rv.warn')), h('p', { class: 'aside' }, t('rv.warnHow'))), D.source.lines?.length ? null : h('p', { class: 'aside' }, t('rv.noLinesNote')), firstLook(), h('p', { class: 'rv-hint small muted' }, t('rv.hint')));
     const body = [topList(),
         h('p', { class: 'legend' }, h('span', { class: 'key' }, h('mark', { class: 'rseal' }, sealMark(), h('span', { class: 'ink' }, t('rv.key'))))),
         h('div', { class: 'minutes', id: 'review' }, groupByTopic({ blocks: R.blocks }).map((g) => {
@@ -364,7 +364,7 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
           return h('section', { class: 'topic', 'data-topic': g.topic }, h('div', { class: 'topic-h' }, h('h2', {}, topicLabel(g.topic) || '—'), isRoomTopic(g.topic) ? null : h('button', { class: 'link small topic-edit', type: 'button', 'aria-label': t('rv.topicEditSr', { x: g.topic }), onclick: () => editTopic(g) }, t('rv.topicEdit'))),
             bs.map((b, i) => point(b, bs[i - 1]?.kind)));
         }), R.blocks.length ? null : h('p', { class: 'muted' }, t('rv.empty')))];
-    paper.replaceChildren(notes, h('article', { class: 'sheet' }, head(), h('div', { class: 'sheet-body' }, body.filter(Boolean))), h('p', { class: 'rv-hint small muted' }, t('rv.hint')));
+    paper.replaceChildren(notes, h('article', { class: 'sheet' }, head(), h('div', { class: 'sheet-body' }, body.filter(Boolean))));
     drawBar();
     repanel();
     const f = focusNext || had; focusNext = null;
