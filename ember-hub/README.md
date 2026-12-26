@@ -63,6 +63,30 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 
 **旧会议**照常能打开；组织者在会议页可以选择改用个人链接，不改也行。
 
+## 让 Ember 进会
+
+「新会议」的第一件事是粘贴会议链接，或者整段邀请（会从里面取出会议号、密码、标题和时间，可以到时间再进）。每种会议走它自己允许的路，走不通的会说明原因，并给出别的办法：
+
+| 会议 | 怎么做 | 为什么 |
+|---|---|---|
+| Teams | Ember 以访客身份进会，名字是「Ember 纪要 / Ember Notes」 | 网页版让访客进；Teams 会标出机器人，由主持人决定 |
+| Jitsi | 同上；每个人的声音是分开的，名字不会错 | 自建的也行：粘贴地址时会看它是不是 Jitsi |
+| 飞书 / Lark | 组织者自己建的飞书机器人进会（官方接口），页面上有五步设置说明 | 飞书不允许用脚本进网页版 |
+| 腾讯会议 | 不进会。用官方的个人口令列出你录制的会议，取文字和参会人的进出时间 | 许可协议禁止自动化工具进会；国内会议的网页也不提供浏览器入会 |
+| Zoom、钉钉、Google Meet | 不进会，改用录音或导入 | Zoom 拦下自动访客；钉钉的协议不允许；Meet 没有验证过访客能进 |
+
+**在会里的规矩**（`ember-meet/manners.mjs`）：进会就在聊天里说明自己在记录、不保留录音、怎么让它走。任何人发「Ember 离开」它就走；「Ember 暂停 / 继续」管不想记的时候，暂停时说的不识别、不保存、不发出。被点名才回答，只根据这场会到现在的内容、只用提问的人在场时听到的部分，不带名字。散会、只剩它自己、被拒绝或被移出时离开，不再重试。它不隐瞒自己是自动程序。
+
+**人变少以后**：两分半钟内至少两个人、并且至少一半人离开，而还有两个以上的人在，Ember 就先停下，在聊天里问。有人说「继续」，后面的另写一份纪要，只给那时在场的人；十分钟没人理就离开。停下前最后几秒可能会丢：宁可少记，不把后面的话记进前面那份。
+
+**文字从哪来**：平台字幕带名字、语言也对，就用字幕；否则取会议网页的声音，用录音那套模型在本机识别，名字看页面上「正在说话」的是谁，对不上的最后问你。声音读过一段就清零，散会时文件删除。会中的文字存在 `<data>/attend/<id>/`，纪要开始写就删；Hub 中途关掉，下次启动时已经记下的还在。
+
+**账号**：腾讯会议的口令和飞书的 App ID、App Secret 存在 `<data>/accounts.json`，只在这台电脑上，不进日志，不交给模型，页面上可以断开。腾讯会议的口令本来还能预约和取消会议，这里的代码只能调用 `server/attend/tencent.mjs` 里列出的四个查询。
+
+需要这台电脑上有 Playwright 和 Chrome / Edge / Chromium；没有就不显示这一项（`EMBER_HUB_ATTEND=off` 可以关掉）。公开模式不提供。VPN 或防火墙挡住 UDP 时听不到 Jitsi 的声音，Ember 会在聊天里和页面上说出来。
+
+**验证过什么**：Jitsi 全程（粘贴链接 → 两份纪要 → 每个人的链接）用本机替身服务器和真的浏览器声音跑通；真服务器上验证过进会、聊天、暂停，声音没有（测试的电脑不通 UDP）。Teams 新版只走到「找不到此会议」为止，大厅、放行和字幕是 2026-12-03 用旧入口在真会里验证的。飞书和腾讯会议只对照文档写的回答测试过，没有连过真账号。真会怎么测见 [ember-meet/LIVE-TEST.md](../ember-meet/LIVE-TEST.md)。
+
 ## 录音
 
 开会时点一下开始，开完点一下结束，写上名字，后面和导入一样。**声音只在这台电脑上，也在这台电脑上认成文字。**
@@ -239,6 +263,7 @@ ember-hub/
   index.mjs              启动入口
   server/app.mjs         HTTP：JSON API + 静态文件 + SSE 进度
   (ember/seal/transcript.mjs  转写解析，hub 直接引用)
+  server/attend/         进会：attend.mjs（一场会从头到尾）、ear.mjs（边听边认、读过就清）、accounts.mjs、tencent.mjs；各平台在 ../ember-meet/
   server/record/         录音：recordings.mjs（存盘、恢复、删除）、engine.mjs + worker.mjs（两个识别进程）、diarizer.mjs（分清谁在说）、
                          lines.mjs（拼成一句一句）、models.mjs（下载和核对模型）
   server/llm.mjs         DeepSeek（凭据文件、流式问答）与 mock
@@ -289,6 +314,12 @@ ember-hub/
 | GET/POST | `/api/seat/:token` | 统一认领页：列出座位 / `{label}` 或 `{attendee:true}` |
 | GET | `/api/public/:token` | 公开分享（不需要登录） |
 | GET/POST/DELETE | `/api/speech` | 识别模型的状态 / 开始下载 / 停下（GET 不需要登录） |
+| POST | `/api/attend/read` | 粘贴的文字里是哪种会议 |
+| GET/POST | `/api/attend` | 我正在进行的 / 让 Ember 进会 `{text, title, lang, me, later}` |
+| GET | `/api/attend/:id` | 状态、在场的人、最近几句 |
+| POST | `/api/attend/:id/{now,pause,resume,leave,write,discard}` | 提前进 / 暂停 / 继续 / 离开 / 写纪要（可带 `names`）/ 删除 |
+| GET/PUT/DELETE | `/api/attend/accounts[/tencent\|/feishu]` | 连了什么 / 连接 / 断开 |
+| GET/POST | `/api/attend/tencent[/bring\|/auto]` | 最近录制的会议 / 取一场写纪要 / 自动取 |
 | GET/POST | `/api/recordings` | 我没处理完的录音 / 新建 `{mode: call\|room}`，返回写入令牌 `writer` |
 | GET/DELETE | `/api/recordings/:id` | 状态、进度、刚听到的几句 / 立刻删除全部 |
 | POST/DELETE | `/api/recordings/:id/audio?at=&w=` | 追加声音（16 kHz、16 位、声道交错；`at` 是起始采样，重发没关系，有空缺回 409 `gap` 和文件长度）/ 只删声音 |

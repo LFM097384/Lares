@@ -135,15 +135,16 @@ test('2 and 3. the first screen of a copy, and reading it as each person before 
   } finally { await browser.close(); await h.close(); }
 });
 
-test('4. starting: two doors, a file dropped anywhere, a title from the words, names never in it', { skip, timeout: 60_000 }, async () => {
+test('4. starting: the doors, a file dropped anywhere, a title from the words, names never in it', { skip, timeout: 60_000 }, async () => {
   const h = await startHub({ flow: null, engine: stubEngine() }), browser = await launchChromium({ headless: true });
   try {
     const { p, errors } = await open(browser, h.base); await p.goto(`${h.base}/new`); await p.waitForSelector('.doors');
-    assert.equal(await p.locator('.door').count(), 2); assert.equal(await p.isVisible('#title'), false, 'nothing is asked before it is needed');
+    const doors = await p.evaluate(() => fetch('/api/config').then((r) => r.json())).then((c) => (c.attend ? 3 : 2)); // the meeting link comes first where Ember can join
+    assert.equal(await p.locator('.door').count(), doors); assert.equal(await p.isVisible('#title'), false, 'nothing is asked before it is needed');
     const drop = (name, text) => p.evaluate(([n, s]) => { const d = new DataTransfer(); d.items.add(new File([s], n, { type: 'text/plain' })); const on = document.querySelector('#foot'); on.dispatchEvent(new DragEvent('dragenter', { dataTransfer: d, bubbles: true, cancelable: true })); window.__veil = document.querySelector('.veil')?.hidden === false; on.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, [name, text]);
     await drop('transcript.txt', T); await p.waitForSelector('#speakers'); assert.equal(await p.evaluate(() => window.__veil), true);
     const title = await p.inputValue('#title'); assert.match(title, /library|roof/i); assert.doesNotMatch(title, /Ada|Bram|Dana|Brook|Vos|Wolfe/); assert.match(await p.textContent('#title-hint'), /Suggested/);
-    await p.click('#again'); await p.waitForFunction(() => document.querySelector('#new-rest').hidden); assert.equal(await p.locator('.door:visible').count(), 2);
+    await p.click('#again'); await p.waitForFunction(() => document.querySelector('#new-rest').hidden); assert.equal(await p.locator('.door:visible').count(), doors);
     // pasted anywhere on the page
     await p.evaluate((s) => { document.activeElement.blur(); const d = new DataTransfer(); d.setData('text/plain', s); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, T); await p.waitForSelector('#speakers');
     await p.click('a.brand'); await p.waitForSelector('.landing'); await drop('again.txt', T).catch(() => {}); assert.equal(await p.locator('#speakers').count(), 0, 'other pages do not take files');
