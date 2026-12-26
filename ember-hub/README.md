@@ -145,7 +145,9 @@ node ember-hub/tool/demo.mjs --start          # 先灌一场已发布的演示�
 
 **已有的纪要。** 腾讯会议、飞书、钉钉、Zoom、Teams 写好的纪要可以直接贴进来，或者放 .docx / .txt / .md。措辞和顺序不改：「张三认为…」改成「有人认为…」，归属只封给张三；待办的负责人照旧；私事、内部数字、客户名先封起来；对人的评价（「显得心不在焉」）单独列出来，去掉或确认保留以后才能发布（409 `remarks_open`）。没有文字记录可以对照，原文的错会留下，审阅页会写明。版式的来源和样例：[ember/seal/eval/minutes/README.md](../ember/seal/eval/minutes/README.md)。
 
-**发出去。** 发布以后有三种现成的文字：发到群里的一条（最多三个要点、待办和日期、公开链接；负责人的名字要勾选才写）、邮件（带主题）、给每个人的（先写这个人自己的待办）。
+**发出去。** 发布以后有三种现成的文字：发到群里的一条（最多三个要点、待办和日期、公开链接；负责人的名字要勾选才写）、邮件（带主题）、给每个人的（先写这个人自己的待办）。Hub 只有本机打得开的时候，三种都不放链接，直接写公开的内容，页面上会说明原因。
+
+**客户和供应商的名字。** 不管从文字记录还是从现成的纪要来，客户、供应商、合作方、候选公司和项目的名字都默认封给在场的人（规则在 [ember/seal/parties.mjs](../ember/seal/parties.mjs)）。外人读到「一家客户的导出功能答复为三月可用」。飞书、DeepSeek 这类工具和教育部这类公共机构照常可读。审阅时点一次「公开这一处」，这家的名字在整份纪要里都公开。
 
 接口：`POST /api/splits {transcript}` → `{sentences, cuts, mentions}`；`POST /api/meetings` 另收 `split`、`audience: [{at|time, present, title?}]`（来自参会人名单，精确）、`minutes`；`POST /api/meetings/:id/split` 事后拆分，或 `{answer:'one'}`。
 

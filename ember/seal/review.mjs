@@ -188,7 +188,7 @@ export function applyReview(source, decisions = []) {
 
 // ── buildReview ──────────────────────────────────────────────────────────────────────────────────────────────────────
 const REASON = {
-  internal: 'An internal figure, a customer or partner, or business that is not public yet.', personal: 'Personal, family or health matter, or the reason for an absence.', unpublished: 'A result or figure somebody asked to keep inside the group.',
+  party: 'The name of a customer, supplier, partner or deal.',  internal: 'An internal figure, a customer or partner, or business that is not public yet.', personal: 'Personal, family or health matter, or the reason for an absence.', unpublished: 'A result or figure somebody asked to keep inside the group.',
   'money-person': 'Money tied to one identifiable person.', identifying: 'A detail that could single out one member of a small group.',
   name: 'The name of a private person.', figure: "A speaker's own figure.", role: "The statement gives away the speaker's role.",
   withheld: "Ember's checks removed this statement from the public minutes.", omitted: 'A private matter that the public minutes leave out.',
@@ -318,6 +318,7 @@ export function buildReview(source) {
   const title = String(source.meta?.title ?? ''), flags = [];
   const inTitle = seen(title);
   if (inTitle.length) flags.push({ code: 'name-in-title', severity: 'high', detail: `The title is public and contains a private name: ${inTitle[0]}.` });
+  else if ((source.parties || []).some((n) => title.includes(n))) flags.push({ code: 'party-in-title', severity: 'medium', detail: 'The title is public and names a customer, supplier or partner.' });
   else if (hasPersonalCue(title)) flags.push({ code: 'personal-in-title', severity: 'high', detail: 'The title is public and touches on a personal matter.' });
   return { basis: given ? 'minutes' : 'transcript', summary: { lines: lines.length, blocks: out.length, sealed, needsAttention, checked: !!source.checked }, blocks: out, flags, highlights: shownFirst(source.highlights, blocks), showOwners: source.showOwners !== false };
 }

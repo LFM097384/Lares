@@ -112,7 +112,7 @@ const PATTERNS = [
   ['url', /\bhttps?:\/\/[^\s，。、；）)]+|\bwww\.[^\s，。、；）)]+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|cn|io|uk|edu|gov|me|ai|co|info|dev|app|hk|tw)(?:\/[\w\-./?%&=#~+]*)?(?![\w@])/gi],
   ['handle', /(?<![\w.@])@[A-Za-z0-9_\u4e00-\u9fff][\w.\u4e00-\u9fff]*[\w\u4e00-\u9fff]|(?<![\w.@])@[A-Za-z0-9_\u4e00-\u9fff]/g],
   // Usernames in metadata/account context: "author 'zlei'", "username: jdoe", 用户名是 zlei.
-  ['handle', /(?<=\b(?:author|username|user name|login|account|user id|userid|creator)\s*[:=]?\s*['"‘“]?)[A-Za-z][A-Za-z0-9_.-]{1,31}(?=['"’”])|(?<=\b(?:username|login|user id|userid)\s*[:=]?\s*)[A-Za-z][A-Za-z0-9_.-]{1,31}|(?<=(?:作者名|用户名|账号|登录名|创建者)(?:是|为|:|：)?\s*['"‘“「]?)[A-Za-z][A-Za-z0-9_.-]{1,31}/gi],
+  ['handle', /(?<=\b(?:author|username|user name|login|account|user id|userid|creator)\s*[:=]?\s*['"‘“]?)[A-Za-z][A-Za-z0-9_.-]{1,31}(?=['"’”])|(?<=\b(?:username|login|user id|userid)\s*[:=]\s*)[A-Za-z][A-Za-z0-9_.-]{1,31}|(?<=\b(?:username|login|user id|userid)\s+(?:is\s+)?)(?=[A-Za-z.-]*[0-9_])[A-Za-z][A-Za-z0-9_.-]{1,31}|(?<=\b(?:username|user id|userid)\s+(?:is\s+)?)(?!(?:is|was|and|or|with|for|in|on|to|of|that|the|a|an|must|should|can|has|field|list)\b)[A-Za-z][A-Za-z0-9_.-]{1,31}|(?<=(?:作者名|用户名|账号|登录名|创建者)(?:是|为|:|：)?\s*['"‘“「]?)[A-Za-z][A-Za-z0-9_.-]{1,31}/gi],
   ['idcard', /(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![\dA-Za-z])|(?<!\d)[1-9]\d{7}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}(?!\d)/g],
   ['bankcard', /(?<!\d)(?:\d{4}[ -]?){3,4}\d{1,4}(?!\d)/g],
   ['phone', /(?:\+?86[\s-]?)?(?<!\d)1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}(?!\d)|\+\d{1,3}[\s-]?\(?\d{1,4}\)?(?:[\s-]?\d{2,4}){2,3}(?!\d)|(?<![\d-])\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)|(?<![\d-])0\d{2,3}-\d{7,8}(?!\d)/g],

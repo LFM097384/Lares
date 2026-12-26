@@ -171,7 +171,7 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
     return h('div', { class: 'rv-seals' }, h('h3', { class: 'label' }, t('rv.sealedHere')), b.seals.map((s) => h('div', { class: 'rv-seal', 'data-sealrow': s.id },
       h('p', {}, sealMark(), ' ', s.plaintext),
       h('p', { class: 'small muted' }, t(`r.${s.category}`) === `r.${s.category}` ? t('r.other') : t(`r.${s.category}`), s.confidence === 'low' ? ` ${t('r.keyword')}` : ''),
-      h('button', { class: 'btn sm', type: 'button', 'data-unseal': s.id, onclick: () => act('unseal', [{ type: 'unseal', sealId: s.id }]) }, t('rv.unseal')))));
+      h('button', { class: 'btn sm', type: 'button', 'data-unseal': s.id, onclick: () => act('unseal', (s.category === 'party' ? R.blocks.flatMap((x) => x.seals).filter((x) => x.category === 'party' && x.plaintext === s.plaintext) : [s]).map((x) => ({ type: 'unseal', sealId: x.id }))) }, t('rv.unseal')))));
   }
   function panel(b) {
     const flags = flagsOf(b).filter((f) => f.code !== 'keyword-seal'), whole = !!wholeSeal(b);

@@ -20,6 +20,7 @@ import { pickHighlights } from './responsible.mjs';
 import { cleanOwners, cleanHighlights, mostlyPublic } from './owners.mjs';
 import { NICK_ZH } from './review.mjs';
 import { parseMinutes, personLike } from './minutes-text.mjs';
+import { findParties, partiesByRule, partySpans, isOpenName } from './parties.mjs';
 import { b64u, randomBytes } from './util.mjs';
 
 const PUB = new Set(PUBLIC_FIGURES), esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -40,9 +41,6 @@ const MONEY = [new RegExp(`(?:[¥￥$€£]\\s*)${N}(?:\\s*(?:万|亿|k|m|bn|mil
 const RATE = new RegExp(`(?:百分之${N}|${N}\\s*(?:%|％|个点|percent\\b|per cent\\b))|[一二三四五六七八九\\d.]{1,3}折`, 'gi');
 const FINANCE = /利润|毛利|净利|营收|收入|成本|折|涨价|降价|提价|报价|价格|房租|月租|租金|佣金|提成|预算|股份|股权|持股|回款|薪|margin|profit|revenue|discount|budget|price|cost|equity|commission|rent\b/i;
 const CONTACT = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|(?<!\d)(?:\+?86[- ]?)?1[3-9]\d(?:[- ]?\d{4}){2}(?!\d)|(?<![\d.,-])(?!20\d\d-\d\d-\d\d)\+?\d[\d ()-]{8,16}\d(?![\d.,-])|(?<!\d)\d{17}[\dXx](?!\d)/gu;
-// a firm or a hospital somebody visits, sells to or buys from; the model finds these too, but not every time
-const PARTNER = /(?:对|与|和|跟|同|给|向|找|拜访|走访|客户|供应商|合作方|甲方|乙方)(?:了)?([\u4e00-\u9fff]{2,4}?(?:医院|集团|科技|物流|银行|公司|股份|药业|地产))/g;
-const partnersIn = (s) => [...String(s).matchAll(PARTNER)].map((m) => m[1]).filter((n) => !/^(?:分|子|总|本|我|贵|该|其他|别的|这|那|两|几|各|外包|快递|第三方|搬家|母|兄弟|上市|客户|供应|合作|物业|广告|一家|某)|分公司$/.test(n));
 const cue = (s) => hasPersonalCue(/(?:住|去|到|在|进|送)(?:了)?医院|住院/.test(s) ? s : String(s).replace(/医院/g, '')) && !/^(?:奖金|工资)(?:制度|方案)$/.test(s);
 
 const SORT = `You prepare minutes that another AI wrote, so that they can be sent to people who were not in the meeting. You get numbered SENTENCES of these minutes. Names that are already known are tokens such as [Person 2] or [人物2]. You do not rewrite anything; you only point at things. Return:
@@ -137,18 +135,21 @@ export async function processMinutes({ text, title = 'Meeting', date = null, lan
   const ask = async (system, body) => (await chatJSON(llm, [{ role: 'system', content: system }, { role: 'user', content: `SENTENCES:\n${body}\n\nReturn the JSON now.` }], { temperature: 0 })).data;
   const list = (v) => (Array.isArray(v) ? v : []);
   step('privacy');
+  let parties = [];
   if (llm) {
+    const shown = items.map((x) => mask(x.raw)), asked = findParties((task) => ask(task.replaceAll('LINES', 'SENTENCES'), shown.map((t, i) => `${i + 1}. ${t}`).join('\n')), shown).then((p) => { parties = p; }).catch(() => {}); // the rules still look
     const BATCH = 90, starts = Array.from({ length: Math.ceil(items.length / BATCH) }, (_, k) => k * BATCH);
     const data = await Promise.all(starts.map((a) => ask(SORT, items.slice(a, a + BATCH).map((x, k) => `${k + 1}. [${label(x)}] ${mask(x.raw)}`).join('\n')).then((d) => ({ a, d }))));
     const all = P.items.map((x) => x.text).join('\n');
     for (const { d } of data) for (const r of list(d?.names)) { const n = String(r?.n ?? '').replace(/['’]s$/, '').trim(); if (n.length >= 2 && n.length <= 40 && !TOK.test(n) && all.includes(n)) { TOK.lastIndex = 0; const p = know(n, false); if (r.public === true || r.public === 'true') p.public = true; } TOK.lastIndex = 0; }
     const more = [...byForm].filter(([f, p]) => !formsOf(p.name).includes(f)); learn(); for (const [f, p] of more) byForm.set(f, p);
     { const alt = [...byForm.keys()].sort((x, y) => y.length - x.length).map((f) => (cjk(f) ? esc(f) : `(?<![\\p{L}\\p{N}@])${esc(f)}(?![\\p{L}\\p{N}@])`)); RE = alt.length ? new RegExp(alt.join('|'), 'gu') : null; }
+    await asked;
     for (const { a, d } of data) {
       const at = (r) => items[a + Number(r?.i) - 1], has = (x, t) => { const s = mask(unmask(String(t ?? '').trim())); return s.length > 1 && mask(x.raw).includes(s) ? s : null; };
       for (const r of list(d?.said)) { const x = at(r); if (x) for (const w of list(r.who)) { const t = token(w); if (t && mask(x.raw).includes(t)) { x.said.add(t); tokenOf.get(t).there = true; } } }
       for (const r of list(d?.remarks)) { const x = at(r), t = x && has(x, r.t); if (t) x.remarks.push(t); }
-      for (const r of list(d?.seal)) { const x = at(r), t = x && has(x, r.t); if (t) (r.c === 'personal' ? x.phrases : x.points).push({ t, c: r.c === 'personal' ? 'personal' : 'internal', by: 'model' }); }
+      for (const r of list(d?.seal)) { const x = at(r), t = x && has(x, r.t); if (t && !isOpenName(t)) (r.c === 'personal' ? x.phrases : x.points).push({ t, c: r.c === 'personal' ? 'personal' : 'internal', by: 'model' }); }
       for (const r of list(d?.owners)) { const x = at(r); if (x && !x.owners.length && ['todo', 'decision'].includes(x.kind)) x.owners = list(r.who).map(token).filter((t) => t && mask(x.raw).includes(t)); }
     }
   }
@@ -178,10 +179,10 @@ export async function processMinutes({ text, title = 'Meeting', date = null, lan
     if (it.whole) return;
     const s = it.text, rule = (t, c) => ({ t, c, by: 'backstop' }), clean = (l) => l.filter((p) => p.t.trim() && !/\[(?:room-only|name) /.test(p.t) && s.includes(p.t));
     const long = (t) => t.length > (cjk(t) ? 14 : 34);
-    const pts = clean([...points.filter((p) => !long(p.t)), ...MONEY.flatMap((re) => s.match(re) || []).map((t) => rule(t, 'internal')), ...partnersIn(s).map((t) => rule(t, 'internal')), ...(FINANCE.test(s) ? s.match(RATE) || [] : []).map((t) => rule(t, 'internal')), ...(s.match(CONTACT) || []).map((t) => rule(t, 'identifying'))]);
+    const pts = clean([...points.filter((p) => !long(p.t)), ...MONEY.flatMap((re) => s.match(re) || []).map((t) => rule(t, 'internal')), ...partySpans(s, parties).map((p) => ({ t: p.name, c: 'party', by: 'model' })), ...partiesByRule(s).map((t) => rule(t, 'party')), ...(FINANCE.test(s) ? s.match(RATE) || [] : []).map((t) => rule(t, 'internal')), ...(s.match(CONTACT) || []).map((t) => rule(t, 'identifying'))]);
     const phr = clean([...phrases, ...points.filter((p) => long(p.t)), ...personalSpans(s).filter(cue).map((t) => rule(t, 'personal')), ...SECRET_TOPICS.flatMap((re) => s.match(re)?.[0] || []).map((t) => rule(t, 'internal'))]);
     if (!pts.length && !phr.length) return;
-    const why = (sp) => { const l = [...phr, ...pts].filter((p) => p.t.includes(sp) || sp.includes(p.t)), m = l.find((p) => p.by === 'model'), b = l.find((p) => p.by === 'backstop'); return { category: (l.find((p) => p.c === 'personal') || m || b)?.c || 'internal', by: m && b ? 'both' : m ? 'model' : 'backstop' }; };
+    const why = (sp) => { const l = [...phr, ...pts].filter((p) => p.t.includes(sp) || sp.includes(p.t)), m = l.find((p) => p.by === 'model'), b = l.find((p) => p.by === 'backstop'); return { category: (l.find((p) => p.c === 'party' && p.t === sp) || l.find((p) => p.c === 'personal') || m || b)?.c || 'internal', by: m && b ? 'both' : m ? 'model' : 'backstop' }; };
     const cut = readableSeals(s, [...new Set(pts.map((p) => p.t))].filter((t, _, a) => !a.some((u) => u !== t && u.includes(t))), [...new Set(phr.map((p) => p.t))]);
     if (cut.whole) return whole(it, why(s).category, why(s).by);
     const before = solid(fill(it));
@@ -220,7 +221,7 @@ export async function processMinutes({ text, title = 'Meeting', date = null, lan
   const meta = { title: String(title), date: date || P.date || new Date().toISOString().slice(0, 10), lang: L, policy: POLICY, participants: speakers.map((_, i) => `p${i + 1}`) };
   const source = {
     v: 2, meta, basis: 'minutes', tool: P.tool, salt: b64u(randomBytes(16)), checked: false, method: 'minutes', speakers, organiserKey: speakers.includes(organiserKey) ? organiserKey : null, showOwners: true,
-    lines: P.items.map((x) => ({ speaker: '', text: x.orig })), privateNames: [...new Set(people.filter((p) => !p.public).flatMap((p) => formsOf(p.name)))].filter((n) => n.length > 1), publicNames: people.filter((p) => p.public).map((p) => p.name), namesChecked: !!llm,
+    lines: P.items.map((x) => ({ speaker: '', text: x.orig })), privateNames: [...new Set(people.filter((p) => !p.public).flatMap((p) => formsOf(p.name)))].filter((n) => n.length > 1), publicNames: people.filter((p) => p.public).map((p) => p.name), namesChecked: !!llm, parties: parties.map((p) => p.name),
     items: blocks.map((it, i) => ({ id: `b${i + 1}`, topic: it.topic, kind: it.kind, text: it.text, provenance: it.provenance.map(nameOf), sensitive: it.sensitive, names: it.names, origin: 'minutes', repaired: false, verified: true, evidence: [it.line], check: null, ...(it.remark ? { remark: true } : {}),
       owners: it.whole ? [] : cleanOwners(it.owners.map((t) => ({ label: nameOf(t), name: nameOf(t) })), speakers) })),
   };

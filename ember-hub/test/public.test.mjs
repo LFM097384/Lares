@@ -285,7 +285,8 @@ test('public: in a browser with the strict policy: code, import, publish, a pers
     await org.locator('.p-name').nth(1).fill(N); await org.fill('#add-name', X); await org.click('#add');
     await org.click('#publish'); await org.waitForSelector('#sh-expires');
     const url = await org.locator('[data-copy=link]').first().getAttribute('data-url');
-    assert.ok(url.startsWith(`${s.base}/v/${id}#k=`));
+    assert.ok(url.startsWith(`${s.base}/v/${id}#k=`)); assert.equal(await org.locator('#no-link, #only-here').count(), 0, 'a public address: the messages keep their link');
+    await org.click('#copy-group'); await org.waitForFunction(() => /\/p\/[\w-]+/.test(document.querySelector('#group-msg').textContent)); await org.click('#unshare');
     await org.click('#share'); const pubUrl = await org.locator('#copy-public').getAttribute('data-url');
     for (const [u, opts] of [[url, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], [pubUrl, {}]]) {
       const p = await page(opts); await p.goto(u); await p.waitForSelector('.sheet');

@@ -220,7 +220,7 @@ test('links flow in the browser: review, publish, three people and an outsider, 
     await orgC.grantPermissions(['clipboard-read', 'clipboard-write']);
     await org.locator('[data-person="Ada Brook"] [data-copy=message]').click();
     const msg = await org.evaluate(() => navigator.clipboard.readText());
-    assert.match(msg, /^Hi Ada,/); assert.match(msg, /“Library board”/); assert.match(msg, /for you alone/); assert.ok(msg.includes(ada)); assert.match(msg, /do not forward/);
+    assert.match(msg, /^Hi Ada,/); assert.match(msg, /“Library board”/); assert.ok(!/https?:|for you alone/.test(msg), 'nobody else could open a link of this computer'); assert.match(msg, /Public points\r?\n/); assert.match(await org.textContent('#no-link'), /contain no link/);
     // 公开链接和个人链接分开
     await org.click('#share'); await org.waitForSelector('#copy-public');
     const pub = await org.getAttribute('#copy-public', 'data-url');

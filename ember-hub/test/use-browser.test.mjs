@@ -36,11 +36,11 @@ test('two meetings: asked at import with the lines around the place, moved, conf
     assert.match(await p.textContent('#pair'), /华东区月会.*另谈/s); await p.waitForSelector('#review'); assert.ok(!SECOND.test(await p.textContent('#review'))); await shot('split-review');
     const big = p.url().split('/m/')[1].split('/')[0];
     await p.click('#to-share'); await p.waitForSelector('#people'); assert.deepEqual(await p.$$eval('.p-name', (l) => l.map((x) => x.value)), ['顾振邦', '罗敏', '田小雨', '马俊']);
-    await p.click('#publish'); await p.waitForSelector('#group-msg'); await p.click('#copy-group'); await p.waitForFunction(() => /\/p\//.test(document.querySelector('#group-msg').textContent));
-    const msg = await clip(); assert.match(msg, /^【会议纪要】华东区月会（/); assert.match(msg, /\/p\/[\w-]+/); assert.ok(!SECOND.test(msg)); assert.ok(!/顾振邦|罗敏|田小雨|马俊/.test(msg)); assert.ok(await p.locator('#copy-public').isVisible());
+    await p.click('#publish'); await p.waitForSelector('#group-msg'); assert.ok(await p.locator('#no-link').isVisible()); await p.click('#copy-group'); await p.waitForTimeout(300);
+    const msg = await clip(); assert.match(msg, /^【会议纪要】华东区月会（/); assert.ok(!/http|点开/.test(msg)); assert.match(msg, /上海的展位定了/); assert.ok(!SECOND.test(msg)); assert.ok(!/顾振邦|罗敏|田小雨|马俊/.test(msg)); await p.click('#share'); await p.waitForSelector('#copy-public'); const pub = await p.getAttribute('#copy-public', 'data-url');
     await p.click('#sd-mail summary'); assert.match(await p.textContent('#mail-subject'), /^会议纪要：华东区月会/); await shot('split-share');
     // what an outsider gets from the message
-    const out = await open(browser); await out.p.goto(/https?:\S+\/p\/[\w-]+/.exec(msg)[0]); await out.p.waitForSelector('#ptitle'); assert.ok(!SECOND.test(await out.p.evaluate(() => document.documentElement.innerHTML)));
+    const out = await open(browser); await out.p.goto(pub); await out.p.waitForSelector('#ptitle'); assert.ok(!SECOND.test(await out.p.evaluate(() => document.documentElement.innerHTML)));
     // the smaller one: only those who stayed, and no message for a large chat by itself
     await p.click('#pair a'); await p.waitForFunction((x) => !location.pathname.includes(x), big); await p.waitForSelector('#sh-small');
     assert.deepEqual(await p.$$eval('.p-name', (l) => l.map((x) => x.value)), ['顾振邦', '沈泽', '罗敏', '李律师']); assert.ok(await p.locator('#sh-small').isVisible());

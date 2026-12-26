@@ -9,7 +9,7 @@ import { digestOf, personMessage } from '/lib/seal/messages.mjs';
 import { sendBox } from './send.js';
 
 /** 这个地址只有本机打得开吗? */
-export const onlyHere = (host = location.hostname) => /^(?:localhost|127(?:\.\d+){3}|\[?::1\]?|.+\.localhost)$/i.test(host);
+export const onlyHere = (host = location.hostname) => !S.config?.public && /^(?:localhost|127(?:\.\d+){3}|\[?::1\]?|.+\.localhost)$/i.test(host);
 /** 给某个人的消息,用会议的语言写:先写这个人自己的待办。文字在 ember/seal/messages.mjs。 */
 export const messageFor = personMessage;
 /** 已经发布的那一版里,别人读得到的要点和待办。 */
@@ -61,12 +61,12 @@ export async function screenShare(id, m, { go }) {
       h('h1', { id: 'sh-title', tabindex: '-1' }, t(!sent ? 'sh.h' : justNow ? (D.revision > 1 ? 'sh.hAgain' : 'sh.hDone') : 'sh.hSent')),
       h('p', { class: 'lead' }, t(sent ? 'sh.leadSent' : 'sh.lead')), split.pairStrip(m, '/share'), small ? h('p', { class: 'banner', id: 'sh-small' }, t('sp.smallShare')) : null,
       sent && ch.any ? go2 : null,
-      onlyHere() ? h('div', { class: 'banner', id: 'only-here' }, h('b', {}, t('sh.localT')), ' ', t('sh.local')) : null,
-      sent ? sendBox({ m, lang, digest, small, link: makePublic }) : null,
+      onlyHere() ? h('div', { class: 'banner', id: 'only-here' }, h('b', {}, t('sh.localT')), ' ', t('sh.local'), sent ? [' ', h('span', { id: 'no-link' }, t('sd.noLink'))] : null) : null,
+      sent ? sendBox({ m, lang, digest, small, link: onlyHere() ? null : makePublic }) : null,
       h('section', { class: 'sh-personal' }, h('h2', {}, t('sh.personal')), h('p', { class: 'small muted' }, t(sent ? 'sh.personalSent' : 'sh.personalNote')),
         h('ul', { class: 'people', id: 'people' }, rows),
         h('div', { class: 'sh-add' }, nameIn, h('button', { class: 'btn', type: 'button', id: 'add', onclick: add }, t('sh.add'))),
-        sent ? h('details', { class: 'small' }, h('summary', {}, t('sh.preview')), h('pre', { class: 'sh-msg', lang }, messageFor({ name: D.people.find((p) => !p.me)?.name || '', label: D.people.find((p) => !p.me)?.label, digest, title: m.title, date: m.date, lang, url: `${location.origin}/v/…` }))) : null),
+        sent ? h('details', { class: 'small' }, h('summary', {}, t('sh.preview')), h('pre', { class: 'sh-msg', lang }, messageFor({ name: D.people.find((p) => !p.me)?.name || '', label: D.people.find((p) => !p.me)?.label, digest, title: m.title, date: m.date, lang, url: onlyHere() ? null : `${location.origin}/v/…` }))) : null),
       sent ? null : go2,
       sent ? h('p', { class: 'small', id: 'sh-revoke' }, t('sh.revoke')) : null,
       m.expiresAt ? h('p', { class: 'small', id: 'sh-expires' }, t('sh.expires', { date: fmtDate(m.expiresAt.slice(0, 10), { weekday: null }) })) : null,
@@ -86,7 +86,7 @@ export async function screenShare(id, m, { go }) {
     const what = p.me ? t('sh.you') : !p.on ? t(live ? 'sh.offPending' : 'sh.off') : !p.seed ? t('sh.ownKey') : D.published && !live ? t('sh.newPending') : p.label === null ? t('sh.silent') : t('sh.spoke');
     const mark = (b) => { p.copied = Date.now(); D.touch(); b.closest('.person').querySelector('.p-done').textContent = t('sh.copied'); };
     const acts = p.me ? null : h('div', { class: 'p-acts' },
-      ready ? [h('button', { class: 'btn primary sm', type: 'button', 'data-copy': 'message', onclick: async (e) => { await copy(messageFor({ name: p.name, label: p.label, digest, title: m.title, date: m.date, lang, url }), t('sh.copiedMsg', { x: nameOf(p) })); mark(e.target); } }, t('sh.copyMsg')),
+      ready ? [h('button', { class: 'btn primary sm', type: 'button', 'data-copy': 'message', onclick: async (e) => { await copy(messageFor({ name: p.name, label: p.label, digest, title: m.title, date: m.date, lang, url: onlyHere() ? null : url }), t('sh.copiedMsg', { x: nameOf(p) })); mark(e.target); } }, t('sh.copyMsg')),
         h('button', { class: 'btn sm', type: 'button', 'data-copy': 'link', 'data-url': url, onclick: async (e) => { await copy(url, t('sh.copiedLink', { x: nameOf(p) })); mark(e.target); } }, t('sh.copyLink'))] : null,
       p.on && p.seed ? h('a', { class: 'link small', href: `/m/${id}/edit#as=${D.people.indexOf(p)}`, 'data-link': '', 'data-read': '', 'aria-label': t('ra.readSr', { x: nameOf(p) }) }, t('ra.read')) : null,
       h('button', { class: 'link small', type: 'button', 'data-toggle': '', onclick: async () => { p.on = !p.on; D.touch(); await draw(); [...box.querySelectorAll('.person')][D.people.indexOf(p)].querySelector('[data-toggle]').focus(); } }, t(p.on ? (live ? 'sh.remove' : 'sh.leaveOut') : 'sh.restore')),

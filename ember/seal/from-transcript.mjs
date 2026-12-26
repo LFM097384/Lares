@@ -31,6 +31,7 @@ import { NICK_ZH } from './review.mjs';
 import { writeMinutes, checkBatch, verifiedQuotes, askLines } from './minutes.mjs';
 import { TOKEN_RE, terms, overlap } from './lexical.mjs';
 import { suggestCuts } from './audience.mjs';
+import { findParties, partiesByRule, partySpans, roleWord, inHeading } from './parties.mjs';
 import { b64u, randomBytes } from './util.mjs';
 
 export const WITHHELD = '[withheld]';
@@ -395,6 +396,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   let items = [], seenLines = null, namesChecked = false, ownersFound = Promise.resolve(new Map());
   const roomLines = new Map(); // drafts for the room only → their lines (for maskDrafts)
   let unlisted = []; // names of absent people, from the scan (for maskDrafts)
+  let parties = [], partiesFound = Promise.resolve(); // customers, suppliers, deals (parties.mjs)
   if (llm) { try { items = await fromEvidence(); } catch { items = []; } }
   const written = items.length > 0;
   if (!written) {
@@ -414,6 +416,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     const clear = (t) => {
       let s = maskSelfFigures(once(roomText(finalize(t))), selfFigures(clean.map((l) => l.text)), { lang: L }).replace(FIGURE_RE, sealed);
       for (const n of others) s = /[\u3400-\u9fff]/.test(n) ? s.split(n).join(OTHER) : s.replace(new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'gu'), OTHER);
+      for (const p of partiesOf(s)) s = s.split(p.name).join(sealed);
       return s.replace(NICK_ZH, OTHER);
     };
     return drafts.map((x, i) => {
@@ -440,17 +443,21 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     return new Set(kept.flatMap((x) => [...terms(x.text)]).filter((w) => hush.has(w) && !usual.has(w)));
   }
 
+  /** The outside organisations a sentence names: found by the model in the transcript, or by the rules in the sentence. */
+  function partiesOf(text) { const known = partySpans(text, parties); return [...known, ...partiesByRule(text).filter((n) => !known.some((p) => p.name.includes(n) || n.includes(p.name))).map((name) => ({ name, role: 'partner', org: name, rule: true }))]; }
+
   async function fromEvidence() {
     const speakerToken = new Map(P.entries.filter((x) => x.kind === 'speaker').map((x) => [x.id, x.token]));
     // one namespace for people: the line label is the token that stands for that person in the text; public figures by name
     const seen = maskedLines.map((l) => ({ who: speakerToken.get(idOf.get(l.speaker)) || '[Speaker]', text: l.text.replace(TOKEN_RE, (m) => { const x = tokenOf.get(m); return x && (isPublic(x) || notPerson(x)) && realOf(x) ? realOf(x) : m; }) }));
     seenLines = seen;
+    partiesFound = findParties((task) => askLines(llm, seen, task, '', L), seen.map((l) => l.text)).then((p) => { parties = p; }).catch(() => {}); // beside the writer; without an answer the rules look alone
     const audit = async (ls, xs) => [...await llmCheck(checker, xs, ls, L)].filter(([, c]) => !c.ok && c.issue).map(([i, c]) => [xs[i], c.issue]);
     if (peeks) scanMeeting(llm, seen, L).then(({ names, topics }) => { // beside the writer, which takes far longer
       unlisted = names.filter((n) => !PUB.has(n) && !n.split(/\s+/).every((w) => publicWords.has(w)));
       const more = unlisted.filter((n) => ![...masked0].some((m) => m.includes(n) || n.includes(m)));
       if (more.length) peeks.say({ what: 'names', count: masked0.size + more.length });
-      return maskDrafts(topics.map((t) => ({ topic: '', kind: 'fact', text: t, room: '' }))).then((t) => peeks.topics(t.map((x) => x?.text))).catch(() => {}).then(() => peeks.open());
+      return partiesFound.then(() => maskDrafts(topics.map((t) => ({ topic: '', kind: 'fact', text: t, room: '' })))).then((t) => peeks.topics(t.map((x) => x?.text))).catch(() => {}).then(() => peeks.open());
     }).catch(() => {}); // no list of names: no drafts are shown, the finished points come at the end
     const got = (await writeMinutes(llm, seen, { lang: L, audit, ...(peeks ? { watch: peeks } : {}) })).items;
     ownersFound = findOwners(llm, seen, got.map((x) => { x._as = { kind: x.kind, text: x.text, lines: [...x.lines] }; return x._as; }), L).catch(() => new Map()); // beside the privacy steps
@@ -473,9 +480,11 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     }
     const topics = [...new Set(got.map((x) => x.topic || (L === 'zh' ? '讨论' : 'Discussion')))];
     const done = await layered([...got.map((x) => x.text), ...topics]);
+    await partiesFound;
     try {
+      const firm = (n) => partySpans(n, parties).length > 0 || parties.some((p) => p.name.includes(n)); // 蓝桥 is a firm here, not a person
       const known = new Set([...publicWords, ...PUBLIC_FIGURES.filter((n) => clean.some((l) => l.text.includes(n.split(/\s+/).at(-1)))).flatMap((n) => n.split(/\s+/))]);
-      const found = (await namesInText(llm, done.map(finalize))).filter((n) => !PUB.has(n) && !n.split(/\s+/).every((w) => known.has(w)));
+      const found = (await namesInText(llm, done.map(finalize))).filter((n) => !PUB.has(n) && !firm(n) && !n.split(/\s+/).every((w) => known.has(w)));
       for (const n of found) { nameParts.add(n); absent.add(n); }
       setNames(); namesChecked = true;
     } catch { /* buildReview() still asks about unknown capitalised words */ }
@@ -552,11 +561,13 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
   // room-only material → sealed for the room (participants + organiser). Sources: the alignment pass (LLM) and the
   // deterministic backstop (personal / health / pay cues; numbers a speaker put under confidentiality), which applies
   // with or without an LLM. A block that is mostly room-only is sealed whole under the neutral "Room-only" topic.
+  await partiesFound;
   const ROOM = L === 'zh' ? '会内事项' : 'Room-only';
   const figs = confidentialFigures(clean), topicsSecret = secretTopics(clean), matterHidden = [...confidentialLines(clean).values()].includes('all');
   const solid = (s) => String(s).replace(/\[room-only \d+\]/g, '').replace(/[\s\p{P}\p{S}]/gu, '').length;
   const sealWhole = (it, original, category, by) => { it.text = WITHHELD; it.sensitive = [{ placeholderText: WITHHELD, plaintext: roomText(original), category, by }]; it.names = []; it.topic = ROOM; };
   items.forEach((it, i) => {
+    for (const p of partiesOf(it.topic)) it.topic = it.topic.split(p.name).join(inHeading(p.role, L)); // headings are public
     it.provenance = checkedProvenance(it.said?.length ? it.said : al.prov.get(i), claimsForAlign[i], clean);
     if (it.text === WITHHELD) { if (hasPersonalCue(it.topic) || hasPersonalCue(it.sensitive[0]?.plaintext)) it.topic = ROOM; return; }
     const original = it.text;
@@ -567,25 +578,31 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     const model = (al.spans.get(i) || []).filter((x) => keepSpan(x.text, x.category, original, figs));
     const figHits = figureSpans(original, figs), cueHits = personalSpans(original).filter(hasPersonalCue);
     const tells = tellingSpans(original, telling);
-    const secret = topicsSecret.flatMap((re) => original.match(re)?.[0] || []);
+    const secret = topicsSecret.flatMap((re) => original.match(re)?.[0] || []), firms = partiesOf(original);
     // figures and names are cut out where they stand, everything else as a clause or a sentence, so that the rest can be read
     const point = (x) => FIG_ONLY.test(x) || /^(?:\p{Lu}[\p{L}'’-]*\s?)+$/u.test(x);
-    const all = [...new Set([...model.map((x) => x.text), ...figHits, ...cueHits, ...tells, ...secret])].filter((x) => x.trim());
-    const cut = readableSeals(original, all.filter(point), all.filter((x) => !point(x)));
+    const all = [...new Set([...model.map((x) => x.text).filter((x) => !firms.some((p) => p.name.includes(x))), ...firms.map((p) => p.name), ...figHits, ...cueHits, ...tells, ...secret])].filter((x) => x.trim());
+    const firm = (x) => firms.find((p) => p.name === x), cut = readableSeals(original, all.filter((x) => firm(x) || point(x)), all.filter((x) => !firm(x) && !point(x)));
     const spans = (cut.whole ? [original] : cut.spans).sort((a, b) => b.length - a.length);
     // who asked for this seal: the model, the deterministic backstop (keyword / confidential figure), or both
     const touches = (x, sp) => x.includes(sp) || sp.includes(x);
     const origin = (sp) => {
+      if (firm(sp)) return { category: 'party', by: firm(sp).rule ? 'backstop' : 'model' };
       const m = model.find((x) => touches(x.text, sp)), f = figHits.some((x) => touches(x, sp)), c = cueHits.some((x) => touches(x, sp)), t = tells.some((x) => touches(x, sp)) || secret.some((x) => touches(x, sp));
       return { category: m?.category || (c ? 'personal' : f || t ? 'unpublished' : 'other'), by: m && (f || c || t) ? 'both' : m ? 'model' : 'backstop' };
     };
-    for (const sp of spans) {
+    const told = new Map(); // role → organisations already introduced in this sentence
+    for (const sp of spans.sort((a, b) => (firm(a) && firm(b) ? original.indexOf(a) - original.indexOf(b) : 0))) {
       if (!sp.trim() || !it.text.includes(sp)) continue; // overlapped by a longer span already sealed
       const ph = `[room-only ${it.sensitive.length + 1}]`;
+      // an outsider reads "一家客户（▇）的导出功能", the room reads the name in the same place
+      const at = it.text.indexOf(sp), who = firm(sp), met = who && told.get(who.role), word = who && roleWord(it.text, at, at + sp.length, who.role, L, !met ? 'first' : met.has(who.org) ? 'same' : 'other');
+      if (who) told.set(who.role, new Set([...(met || []), who.org]));
+      if (word) it.text = `${it.text.slice(0, at)}${word}${L === 'zh' ? `（${ph}）` : ` (${ph})`}${it.text.slice(at + sp.length)}`;
       it.text = it.text.split(sp).join(ph);
       it.sensitive.push({ placeholderText: ph, plaintext: roomText(sp), ...origin(sp) });
     }
-    if (it.text !== original && solid(it.text) < 0.5 * solid(original)) { const o = origin(spans[0] || ''); sealWhole(it, original, o.category, o.by); return; }
+    if (it.text !== original && !spans.every(firm) && solid(it.text) < 0.5 * solid(original)) { const o = origin(spans[0] || ''); sealWhole(it, original, o.category, o.by); return; }
     if (hasPersonalCue(it.topic) || figureSpans(it.topic, figs).length || topicsSecret.some((re) => re.test(it.topic))) it.topic = ROOM;
     it.names = it.names.filter((n) => it.text.includes(n.token));
   });
@@ -628,6 +645,7 @@ export async function processTranscript({ lines = [], title = 'Meeting', date = 
     source.lines = clean.map(({ speaker, text }) => ({ speaker, text }));
     source.privateNames = partList;
     source.namesChecked = namesChecked;
+    source.parties = parties.map((p) => p.name);
     const said = clean.map((l) => l.text).join('\n');
     source.publicNames = [...new Set([...publicWords, ...PUBLIC_FIGURES.filter((n) => said.includes(n))])];
     source.items = outItems.map((it, i) => {

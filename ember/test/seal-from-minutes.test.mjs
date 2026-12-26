@@ -7,6 +7,8 @@ import { measure } from '../seal/eval/minutes/real.mjs';
 import { looksLikeMinutes, parseMinutes } from '../seal/minutes-text.mjs';
 import { processMinutes, unattribute, cutRemark } from '../seal/from-minutes.mjs';
 import { applyReview, buildReview, ReviewError } from '../seal/review.mjs';
+import { processTranscript } from '../seal/from-transcript.mjs';
+import { findParties, partiesByRule, roleWord } from '../seal/parties.mjs';
 import { digestOf, groupMessage, mailMessage, personMessage, clip, dueOf } from '../seal/messages.mjs';
 
 test('minutes: recognised in every layout, transcripts are not; tasks keep their owner and date', () => {
@@ -48,6 +50,29 @@ test('minutes: the review says there is nothing to check against; a remark needs
   assert.ok(!buildReview(applyReview(source, [{ type: 'keep', blockId: bad.id }])).blocks.some((b) => b.remark)); assert.throws(() => applyReview(source, [{ type: 'keep', blockId: 'b99' }]), ReviewError);
 });
 
+test('parties: customers are sealed in place, outsiders read what they are; tools and public bodies stay', async () => {
+  const at = (s, n, role, lang, which) => { const i = s.indexOf(n); return roleWord(s, i, i + n.length, role, lang, which); };
+  assert.deepEqual([at('宏远物流的导出功能', '宏远物流', 'customer', 'zh'), at('答复客户宏远物流', '宏远物流', 'customer', 'zh'), at('约宏远周四来', '宏远', 'customer', 'zh', 'same')], ['一家客户', null, '这家客户']);
+  assert.deepEqual([at('Acme wants it in May.', 'Acme', 'customer', 'en'), at('We told Acme.', 'Acme', 'supplier', 'en'), at('the Acme contract', 'Acme', 'customer', 'en'), at('the client, Acme, agreed', 'Acme', 'customer', 'en')], ['One customer', 'one supplier', null, null]);
+  assert.deepEqual([partiesByRule('我们拜访了安泰医院，和分公司、和飞书对接'), partiesByRule('The client, Whitcombe, objected.'), partiesByRule('向教育部汇报')], [['安泰医院'], ['Whitcombe'], []]);
+  const said = ['宏远物流催了，宏远很急，用飞书发，报教育部，宁波的客户也催'], found = await findParties(async () => ({ parties: [{ n: ['宏远物流', '宏远'], role: 'customer' }, { n: ['飞书'], role: 'supplier' }, { n: ['教育部'], role: 'partner' }, { n: ['宁波的客户'], role: 'customer' }, { n: ['不在里面'], role: 'customer' }] }), said);
+  assert.deepEqual(found.map((p) => [p.name, p.org]), [['宏远物流', 0], ['宏远', 0]]); await assert.rejects(findParties(async () => ({}), said));
+  const llm = { chat: async (m) => { const u = m.at(-1).content, t = u.split('=== YOUR TASK ===\n')[1] || m[0].content, q = '宏远物流催了导出功能', out = (o) => ({ text: JSON.stringify(o), usage: {} });
+    if (/^You write/.test(t)) return out({ sections: [{ topic: '宏远物流的导出功能', items: [{ k: 'decided', t: '宏远物流的导出功能答复为三月可用。', l: [1], q: [q] }] }] });
+    if (/^You are the strictest/.test(t)) return out({ checks: [{ i: 1, ok: true, k: 'decided', l: [1], q: [q] }] });
+    return out(/^The minutes of this meeting may be read by people outside/.test(t) ? { parties: [{ n: ['宏远物流'], role: 'customer' }] } : /^You get numbered SENTENCES/.test(t) ? { names: [{ n: '宏远' }] } : {}); } };
+  const { source } = await processTranscript({ lines: [{ speaker: '陈浩', text: '宏远物流催了导出功能，三月给。' }, { speaker: '周敏', text: '好，三月。' }], llm, lang: 'zh', review: true }), [b] = buildReview(source).blocks;
+  assert.deepEqual([b.topic, b.text, b.seals.map((x) => [x.plaintext, x.category])], ['一家客户的导出功能', '一家客户（⟦b1.1⟧）的导出功能答复为三月可用。', [['宏远物流', 'party']]]);
+  assert.deepEqual(digestOf([b]).decisions, ['一家客户的导出功能答复为三月可用。']);
+  assert.equal(buildReview(applyReview(source, [{ type: 'unseal', sealId: 'b1.1' }])).blocks[0].text, '一家客户（宏远物流）的导出功能答复为三月可用。');
+});
+test('messages without a link carry the public text itself', () => {
+  const g = { title: '周会', date: '2026-12-21', lang: 'zh', url: null, digest: { ...D, topics: [{ topic: '年货节', points: ['年货节从1月12日开始。', '首页分两批上线。'] }] } };
+  const m = groupMessage(g), mail = mailMessage(g).body, p = personMessage({ ...g, name: '闻静', label: '闻静' });
+  for (const x of [m, mail, p]) { assert.ok(!/http|链接|点开/.test(x), x); assert.match(x, /首页分两批上线/); }
+  assert.equal(m.split('年货节从1月12日开始').length, 2, 'nothing twice'); assert.match(p, /有你的 1 项待办：\n1\. 周五前整理客服话术\n\n公开的内容\n年货节\n· 年货节从1月12日开始。/); assert.ok(!/闻静/.test(m));
+});
+
 const D = { points: ['年货节从1月12日开始。'], decisions: ['年货节从1月12日开始。'], todos: [{ text: '周五前整理客服话术', owners: [{ label: '闻静', name: '闻静' }] }, { text: `写完规则，${'并且把每一种情况都写清楚，'.repeat(6)}下周一前交`, owners: [{ label: '高远', name: '高远' }] }] };
 test('messages: short for the group, names only on request, own tasks first for each person', () => {
   const g = { title: '周会', date: '2026-12-21', lang: 'zh', url: 'https://h/p/x', digest: D }, m = groupMessage(g);
@@ -64,5 +89,6 @@ test('messages: short for the group, names only on request, own tasks first for 
 test('messages: only the public words; a point with a hole in it is not a highlight, a remark never goes out', () => {
   const b = (id, kind, text, more = {}) => ({ id, kind, text, owners: [], ...more });
   const d = digestOf([b('b1', 'fact', '销售额⟦b1.1⟧，低于预期很多。'), b('b2', 'decision', '⟦b2.1⟧'), b('b3', 'decision', '一月十二日开始。'), b('b4', 'todo', '给⟦b4.1⟧发报价'), b('b5', 'fact', '有人显得很紧张。', { remark: true }), b('b6', 'fact', '首页分两批上线。')], ['b1', 'b6', 'b5', 'b4']);
+  assert.deepEqual(d.topics.flatMap((g) => g.points), ['销售额▇▇，低于预期很多。', '一月十二日开始。', '首页分两批上线。']); delete d.topics;
   assert.deepEqual(d, { points: ['销售额▇▇，低于预期很多。', '一月十二日开始。', '首页分两批上线。'], decisions: ['一月十二日开始。'], todos: [{ text: '给▇▇发报价', owners: [] }] });
 });
