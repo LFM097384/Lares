@@ -124,6 +124,7 @@ async function route() {
   if (keyMissing() && ['/new', '/sample', '/ask'].includes(p)) return screenKey(p);
   if (p === '/new') return screenNew({ go });
   if (p === '/sample') return startSample();
+  if (S.config?.attend && (m = /^\/attend\/([\w-]+)$/.exec(p))) return ok ? (await import('./attend.js')).screenAttend(m[1], { go }) : screenWelcome();
   if (offered() && (m = /^\/record\/([\w-]+)$/.exec(p))) return ok ? screenRecord(m[1], { go }) : screenWelcome();
   if (p === '/ask') return ok ? screenAsk() : screenAskLocked();
   if ((m = /^\/m\/([\w-]+)(?:\/(edit|share))?$/.exec(p))) { if (!ok) { sessionStorage.setItem('eh.return', p); return screenWelcome(); } return screenMeeting(m[1], m[2]); }
@@ -220,7 +221,7 @@ async function screenLibrary() {
     h('span', { class: 't' }, m.title),
     h('span', { class: 'foot' }, m.decisions || m.todos ? h('span', { class: 'muted small', 'data-counts': '' }, countsOf(m)) : null, roleBadge(m), m.pair?.meetings.length > 1 ? h('span', { class: 'badge', 'data-pair': m.pair.part }, m.pair.level ? t('sp.badgeSmall') : t('sp.badge', { a: m.pair.part, b: m.pair.of })) : null, m.organiser && m.flow !== 'links' ? h('span', { class: 'muted small' }, t('lib.claimed', { n: m.claimed, m: m.speakers })) : null),
     statusBadge(m.status)));
-  const own = meetings.length || S.user || !saved.length, left = await unfinished();
+  const own = meetings.length || S.user || !saved.length, left = [S.user && S.config?.attend ? await (await import('./attend.js')).attending() : null, await unfinished()];
   const slip = meetings.some((m) => m.status === 'ready') || saved.length ? plate() : null;
   view.replaceChildren(h('div', { class: slip ? 'lib' : 'lib alone' }, h('div', { class: 'lib-main' }, left,
     h('div', { class: 'section-h first' }, h('h1', {}, t('lib.title')), h('a', { class: `btn ${own ? 'primary' : ''}`, href: '/new', 'data-link': '' }, t('lib.new'))),

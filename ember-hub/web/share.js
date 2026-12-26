@@ -1,5 +1,6 @@
 // Ember Hub · 发给大家:每个人一条自己的链接,外人另有一条公开链接。两种链接分开放、分开说,免得贴错地方。
 import { t, tIn } from './i18n.js';
+import './attend-strings.js';
 import { h } from './dom.js';
 import { sealMark, stampMark } from './marks.js';
 import { S, view, api, toast, copy, avatar, fmtDate, backLink, backupIdentity, hasBackup, errText } from './core.js';
@@ -16,6 +17,12 @@ function published(D) {
   if (!D.published) return null;
   const R = review.buildReview(review.applyReview(D.source, D.published.decisions));
   return digestOf(R.showOwners ? R.blocks : R.blocks.map((b) => ({ ...b, owners: [] })), R.highlights);
+}
+/** Somebody who came late or left early: when they were there. '' for people who were there throughout, or when nobody knows. */
+export function thereOf(source, name) {
+  const p = source.attended?.find((x) => x.name === name), [from, to] = (source.between || []).map((x) => Date.parse(x)); if (!p || !(to > from)) return '';
+  const parts = p.in.map((x) => x.map((y) => Date.parse(y))); if (parts.reduce((n, [a, b]) => n + b - a, 0) >= 0.9 * (to - from)) return '';
+  const at = (x) => new Date(x).toTimeString().slice(0, 5); return parts.map(([a, b]) => t('sh.there', { from: at(a), to: at(b) })).join(t('list.sep'));
 }
 /** 会议页用:有没有改了还没发布的东西。 */
 export async function pendingChanges(id, m) { return (await (await loadDraft(id, m)).changes()).any; }
@@ -85,7 +92,7 @@ export async function screenShare(id, m, { go }) {
       h('button', { class: 'link small', type: 'button', 'data-toggle': '', onclick: async () => { p.on = !p.on; D.touch(); await draw(); [...box.querySelectorAll('.person')][D.people.indexOf(p)].querySelector('[data-toggle]').focus(); } }, t(p.on ? (live ? 'sh.remove' : 'sh.leaveOut') : 'sh.restore')),
       p.on && live ? h('button', { class: 'link small', type: 'button', 'data-renew': '', onclick: async () => { if (!confirm(t('sh.renewConfirm', { x: nameOf(p) }))) return; p.seed = newLinkSeed(); p.pub = null; delete p.copied; D.touch(); await draw(); } }, t(p.seed ? 'sh.renew' : 'sh.renewOwn')) : null);
     return h('li', { class: `person${p.on ? '' : ' off'}${p.me ? ' me' : ''}`, 'data-person': p.label ?? p.name }, face,
-      h('div', { class: 'p-who' }, input, h('span', { class: 'small muted' }, what, h('span', { class: 'p-done' }, ready && p.copied ? t('sh.copied') : ''))), acts);
+      h('div', { class: 'p-who' }, input, h('span', { class: 'small muted' }, what, thereOf(D.source, p.label ?? p.name) ? h('span', { class: 'p-there' }, ` · ${thereOf(D.source, p.label ?? p.name)}`) : '', h('span', { class: 'p-done' }, ready && p.copied ? t('sh.copied') : ''))), acts);
   }
 
   function publicBox() {

@@ -20,7 +20,7 @@ const every = (el, ms, fn) => { const k = setInterval(() => { if (!el.isConnecte
 const say = (e) => { const k = `rec.e.${e.code}`; return t(k) === k ? t('err.generic', { e: e.message }) : t(k); };
 
 // ---------- the speech models: a strip that shows itself only while something is missing ----------
-function modelStrip({ onReady } = {}) {
+export function modelStrip({ onReady } = {}) {
   const box = h('div', { class: 'rec-model', id: 'model', hidden: true }); let was = null;
   const draw = (s) => {
     box.hidden = s.state === 'ready'; box.dataset.state = s.state;
