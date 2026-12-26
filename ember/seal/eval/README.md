@@ -125,3 +125,16 @@ The larger model bought nothing. Flash with thinking helps but is slow, and the 
 ### Cost
 
 By the account balance: baseline, four meetings, about 5.2 CNY; held out, four meetings, about 0.2 CNY. All calls about accuracy now start with the same transcript, so most of the input comes from the provider's cache (for Bmr018: 391,000 uncached input tokens before, 26,000 after). Balance figures lag by minutes, so read them as rough.
+
+## Who is responsible (2026-12-26)
+
+Two calls beside the privacy steps: one names who took a task on, one tries to refute it (`responsible.mjs`). Judged by reading the transcripts; an owner is right when that person took on what the sentence says, or a part of it.
+
+| Meeting | Runs | Names given | Wrong | Missed |
+|---|---|---|---|---|
+| editorial-meeting.zh | 3 | 25 | 0 | 0 clear ones (1 arguable: who gets the platform's answer) |
+| startup-planning.en | 3 | 17 | 0 | 4: finding the double-booking cause (2 of 3 runs), hiring the student (1), the audit (1) |
+| Bro007.en (ICSI) | 3 | 5 | 1: agreeing with "we start the write-up" taken for taking it on | 3: the single weighted number, accepted with "Mmm yeah" |
+| research-group.en, parents-association.zh (not looked at while tuning) | 1 each | 12 | 0 | 1: the parents who take turns at the gate |
+
+The prompts were adjusted on the first three meetings, so only the last row is unseen. The new calls never were the last to finish: they add tokens (about a fifth more calls), not time.

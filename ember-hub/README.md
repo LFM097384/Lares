@@ -263,7 +263,9 @@ ember-hub/
 | DELETE | `/api/meetings/:id` | 组织者：删除会议的全部文件 |
 | GET | `/api/v/:meetingId` | 个人链接用：封存文件，不需要登录；只对已发布的 links 会议有效 |
 | GET | `/api/meetings/:id` | 详情；组织者另有认领链接、认领页、公开链接 |
-| GET | `/api/meetings/:id/events` | SSE 进度 |
+| GET | `/api/meetings/:id/events` | SSE：步骤（所有能看这场会的人），以及只给组织者的中间结果 `{type:'peek', what:'names'\|'topics'\|'point'\|'checked'\|'sealed'\|'gone', …}`。文字已按公开层遮好；只在内存里，处理完就没有，不落盘、不进日志 |
+| GET | `/api/meetings/:id/transcript` | 只给组织者，只在处理中或失败后（那时文字记录本来就还在）：`{lines:[[speaker, text]]}` |
+| PUT | `/api/key` | 只在本地：第一次运行还没有 DeepSeek key 时，从页面填。先拿它试一次，再写进 `deepseek.env`，立刻生效；已有 key 时拒绝，也没有办法读回来 |
 | GET | `/api/meetings/:id/artefact` | 封存文件（密文）；`?download=1` 作为附件下载 |
 | GET | `/api/meetings/:id/public` | 公开版（去掉所有封条，签名仍然有效） |
 | POST/DELETE | `/api/meetings/:id/share` | 组织者开 / 关公开链接 |
@@ -279,5 +281,5 @@ ember-hub/
 | GET/PUT | `/api/recordings/:id/{naming,edits}` | 每一句、每个声音、名字提示 / 存下写了一半的名字 |
 | GET | `/api/recordings/:id/clip?ch=&from=&to=` | 一小段声音（WAV），听声音认人 |
 | POST | `/api/recordings/:id/confirm` | `{title, date, lang, me, edits}` → 建会、删录音，返回会议和 `audioDeleted` |
-| POST | `/api/ask` | `{question, context:[{meetingId,title,date,text}]}` → SSE 流式答案 + 引用 |
+| POST | `/api/ask` | `{question, context:[{meetingId,title,date,text}]}` → SSE 流式答案 + 引用（`cited[].blocks` 是具体哪几条；`today` 是提问人的日期，可不给） |
 | GET | `/api/demo/identities`、`/api/demo/identity/:slug` | 只在 `EMBER_HUB_DEMO=1` 时存在 |

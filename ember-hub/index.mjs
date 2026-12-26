@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { chmodSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHub } from './server/app.mjs';
-import { loadDeepSeekEnv, makeLLM } from './server/llm.mjs';
+import { loadDeepSeekEnv, makeLLM, makeKeyStore } from './server/llm.mjs';
 import { Public, limitsFromEnv } from './server/public.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -35,7 +35,7 @@ const cfg = loadDeepSeekEnv(isPublic ? null : path.join(DATA_DIR, 'deepseek.env'
 if (isPublic && !cfg.key && env.EMBER_HUB_LLM !== 'mock') { console.error('[ember-hub] public mode: no DeepSeek key (LARES_AI_LLM_KEY)'); process.exit(78); } // the rules alone mask names too poorly for real meetings
 const llm = makeLLM({ mode: env.EMBER_HUB_LLM, cfg, fetchImpl: pub?.meter() });
 const demo = env.EMBER_HUB_DEMO === '1';
-const hub = await createHub({ dataDir: DATA_DIR, llm, demo, pub, plainDir: isPublic ? env.EMBER_HUB_PLAIN : undefined, defaultFlow: env.EMBER_HUB_FLOW === 'legacy' ? 'legacy' : 'links', log });
+const hub = await createHub({ dataDir: DATA_DIR, llm, keys: isPublic ? null : makeKeyStore({ file: path.join(DATA_DIR, 'deepseek.env'), mode: env.EMBER_HUB_LLM, cfg }), demo, pub, plainDir: isPublic ? env.EMBER_HUB_PLAIN : undefined, defaultFlow: env.EMBER_HUB_FLOW === 'legacy' ? 'legacy' : 'links', log });
 if (isPublic && env.EMBER_HUB_SOCKET) {
   rmSync(env.EMBER_HUB_SOCKET, { force: true });
   await hub.listen(env.EMBER_HUB_SOCKET);

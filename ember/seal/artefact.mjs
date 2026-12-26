@@ -2,7 +2,8 @@
 //
 // Artefact v1:
 //   { v:1, type:'ember.sealed-minutes', meta, blocks:[{id,topic,kind,text}], seals:[{id, iv, ct, keys:[{tag,epk,w}]}],
-//     sealDigests:[b64u sha256], signer:{sigPub}, sig, publicOnly?:true }
+//     highlights?:[block id], sealDigests:[b64u sha256], signer:{sigPub}, sig, publicOnly?:true }
+//   · a block with `owned:true` has a responsible person; the name is in a seal, and which one is not said
 //   · seal kind is INSIDE the ciphertext (envelope {k, p}); padded to 32/128/512/2048 B buckets (then multiples of 2048)
 //   · per seal: random AES-256-GCM content key; per recipient: ephemeral X25519 ECDH → HKDF-SHA256 → AES-KW wraps it.
 //     Key entries carry a random 8-byte tag (never a recipient id); every seal is padded with dummy entries to the same
@@ -16,7 +17,7 @@ import { newSecret, x25519Public, x25519With, ed25519Ready, ed25519Sign, ed25519
 
 export const TYPE = 'ember.sealed-minutes';
 export const BUCKETS = [32, 128, 512, 2048];
-export const KINDS = ['attribution', 'name', 'sensitive', 'count'];
+export const KINDS = ['attribution', 'name', 'sensitive', 'count', 'owner', 'mine'];
 export const PLACEHOLDER_RE = /⟦s([A-Za-z0-9_-]+)⟧/g;
 export const SEALED_MARK = '[sealed]';
 const BLOCK_KINDS = new Set(['fact', 'idea', 'decision', 'todo']);
@@ -72,15 +73,15 @@ export function signedPayload(a) {
 }
 const cleanBlock = (b) => {
   const kind = BLOCK_KINDS.has(b?.kind) ? b.kind : 'idea';
-  return { id: String(b.id), topic: String(b?.topic ?? ''), kind, text: String(b?.text ?? '') };
+  return { id: String(b.id), topic: String(b?.topic ?? ''), kind, text: String(b?.text ?? ''), ...(b?.owned === true ? { owned: true } : {}) };
 };
 
 /**
- * sealArtefact({meta, publicBlocks, seals, signer}) → Promise<Artefact>
+ * sealArtefact({meta, publicBlocks, seals, signer, highlights?}) → Promise<Artefact>
  *   seals: [{id, kind, plaintext, recipients:[publicIdentity]}]; signer: full identity (Ember's own).
  *   opts.slots: key entries per seal (default: the largest recipient list, at least 1).
  */
-export async function sealArtefact({ meta = {}, publicBlocks = [], seals = [], signer, slots = null } = {}) {
+export async function sealArtefact({ meta = {}, publicBlocks = [], seals = [], signer, slots = null, highlights = [] } = {}) {
   if (!signer?.sig?.privateJwk) throw new Error('signer must be a full identity with a signing key');
   const s = subtle();
   const blocks = publicBlocks.map(cleanBlock);
@@ -92,6 +93,7 @@ export async function sealArtefact({ meta = {}, publicBlocks = [], seals = [], s
     ids.add(id);
   }
   for (const b of blocks) for (const m of b.text.matchAll(PLACEHOLDER_RE)) if (!ids.has(m[1])) throw new Error(`placeholder ⟦s${m[1]}⟧ has no seal`);
+  const top = [...new Set((highlights || []).map(String))].filter((id) => blocks.some((b) => b.id === id)).slice(0, 3);
   const nSlots = Math.max(1, Number.isInteger(slots) ? slots : 0, ...seals.map((x) => (x.recipients || []).filter(Boolean).length));
   const out = [];
   for (const x of seals) {
@@ -107,7 +109,7 @@ export async function sealArtefact({ meta = {}, publicBlocks = [], seals = [], s
     out.push({ id, iv: b64u(iv), ct: b64u(ct), keys: shuffle(keys) });
   }
   const signerPub = publicIdentity(signer).sigPub;
-  const a = { v: 1, type: TYPE, meta: { ...meta }, blocks, sealDigests: await Promise.all(out.map(sealDigest)), signer: { sigPub: signerPub } };
+  const a = { v: 1, type: TYPE, meta: { ...meta }, blocks, ...(top.length ? { highlights: top } : {}), sealDigests: await Promise.all(out.map(sealDigest)), signer: { sigPub: signerPub } };
   const sig = await ed25519Sign(unb64u(signer.sig.privateJwk.d), signedPayload(a));
   return { ...a, seals: out, sig: b64u(sig) };
 }
@@ -156,7 +158,9 @@ const parseJSON = (s) => { try { return JSON.parse(s); } catch { return null; } 
 
 /**
  * openArtefact(artefact, identity|null, {signer?}) → Promise<View>
- * View = {meta, verified:true, blocks:[{...block, text}], opened:[sealId], attributions:[{blockId, note}], counts:[{topic, speakers, blockIds}], sealed:n}
+ * View = {meta, verified:true, blocks:[{...block, text}], opened:[sealId], attributions:[{blockId, note}], counts:[{topic, speakers, blockIds}],
+ *   owners:[{blockId, names}] (for those who were there), lockedOwners:[blockId] (there is a name, not for this reader), mine:[blockId]
+ *   (tasks of this reader), highlights:[blockId], sealed:n}
  */
 export async function openArtefact(a, identity = null, { signer = null } = {}) {
   if (!(await verifyArtefact(a, { signer }))) throw new Error('artefact signature invalid (tampered or wrong signer)');
@@ -180,24 +184,44 @@ export async function openArtefact(a, identity = null, { signer = null } = {}) {
     if (last < src.length) parts.push({ text: src.slice(last) });
     return { ...b, text: parts.map((p) => (p.sealId && p.text == null ? SEALED_MARK : p.text)).join(''), parts };
   });
-  const attributions = [], counts = [];
+  const attributions = [], counts = [], owners = new Map(), mine = new Set();
+  const known = new Set(blocks.map((b) => b.id));
   for (const [, r] of opened) {
     if (r.kind === 'attribution') { const d = parseJSON(r.plaintext); if (d?.blockId) attributions.push({ blockId: String(d.blockId), note: String(d.note ?? '') }); }
     if (r.kind === 'count') { const d = parseJSON(r.plaintext); if (d) counts.push({ topic: String(d.topic ?? ''), speakers: Number(d.speakers) || 0, blockIds: Array.isArray(d.blockIds) ? d.blockIds.map(String) : [] }); }
+    if (r.kind === 'owner') { const d = parseJSON(r.plaintext); if (known.has(d?.blockId) && Array.isArray(d.names)) owners.set(d.blockId, d.names.map(String)); }
+    if (r.kind === 'mine') { const d = parseJSON(r.plaintext); if (known.has(d?.blockId)) mine.add(d.blockId); }
   }
   const order = new Map(blocks.map((b, i) => [b.id, i]));
   attributions.sort((x, y) => (order.get(x.blockId) ?? 0) - (order.get(y.blockId) ?? 0));
-  return { meta: a.meta, verified: true, publicOnly: a.publicOnly === true, blocks, opened: [...opened.keys()], attributions, counts, sealed: (a.seals || []).length - opened.size };
+  return { meta: a.meta, verified: true, publicOnly: a.publicOnly === true, blocks, opened: [...opened.keys()], attributions, counts,
+    owners: blocks.filter((b) => owners.has(b.id)).map((b) => ({ blockId: b.id, names: owners.get(b.id) })), lockedOwners: blocks.filter((b) => b.owned && !owners.has(b.id)).map((b) => b.id),
+    mine: blocks.filter((b) => mine.has(b.id)).map((b) => b.id), highlights: (Array.isArray(a.highlights) ? a.highlights : []).map(String).filter((id) => known.has(id)).slice(0, 3), sealed: (a.seals || []).length - opened.size };
+}
+
+/**
+ * What the assistant (Ask) is told about responsibility, per block: Map(blockId → ' {YOUR TASK} {RESPONSIBLE: Ana, Ben}').
+ * A reader who was not there gets ' {RESPONSIBLE: sealed}'; the name is not in their file in a form they could open.
+ */
+export function taskMarks(view) {
+  const own = new Set(view?.mine || []), names = new Map((view?.owners || []).map((o) => [o.blockId, o.names])), locked = new Set(view?.lockedOwners || []);
+  const out = new Map(), safe = (n) => String(n).replace(/[{}\r\n]/g, ' ').trim();
+  for (const b of view?.blocks || []) {
+    const s = `${own.has(b.id) ? ' {YOUR TASK}' : ''}${names.has(b.id) ? ` {RESPONSIBLE: ${names.get(b.id).map(safe).join(', ')}}` : locked.has(b.id) ? ' {RESPONSIBLE: sealed}' : ''}`;
+    if (s) out.set(b.id, s);
+  }
+  return out;
 }
 
 /** Plain-text rendering of a View (CLI / quick look). */
 export function renderView(view) {
   const lines = [`# ${view.meta?.title || 'Minutes'}${view.meta?.date ? ` (${view.meta.date})` : ''}`];
   const mine = new Map(view.attributions.map((x) => [x.blockId, x.note]));
+  const names = new Map((view.owners || []).map((o) => [o.blockId, o.names])), own = new Set(view.mine || []);
   let topic = null;
   for (const b of view.blocks) {
     if (b.topic !== topic) { topic = b.topic; lines.push('', `## ${topic}`); const c = view.counts.find((x) => x.topic === topic); if (c) lines.push(`(${c.speakers} ${c.speakers === 1 ? 'person' : 'people'} spoke on this topic)`); }
-    lines.push(`- [${b.kind}] ${b.text}${mine.has(b.id) ? `  ← ${mine.get(b.id)}` : ''}`);
+    lines.push(`- [${b.kind}] ${b.text}${names.has(b.id) ? `  (responsible: ${names.get(b.id).join(', ')}${own.has(b.id) ? '; this one is yours' : ''})` : ''}${mine.has(b.id) ? `  ← ${mine.get(b.id)}` : ''}`);
   }
   lines.push('', `(${view.opened.length} seal(s) opened, ${view.sealed} still sealed)`);
   return lines.join('\n');

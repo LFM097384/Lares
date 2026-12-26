@@ -228,6 +228,7 @@ function watchProgress(id, box, onReady, canRetry = false) {
   const tick = setInterval(() => { if (!box.isConnected) { clearInterval(tick); es.close(); return; } for (const el of box.querySelectorAll('.elapsed')) el.textContent = `${Math.round((Date.now() - Number(el.dataset.since)) / 1000)}s`; }, 500);
   es.onmessage = (ev) => {
     const p = JSON.parse(ev.data);
+    if (p.type === 'peek') return;
     box.replaceChildren(progressList(p.steps, id), p.status === 'error' ? failBanner(id, p.error, canRetry) : h('p', { class: 'small muted', style: 'margin:12px 0 0' }, t('step.note')));
     if (p.status !== 'processing') { es.close(); clearInterval(tick); if (p.status === 'ready' || p.status === 'review') onReady(); }
   };

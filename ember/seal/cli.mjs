@@ -61,8 +61,8 @@ export async function main(argv = process.argv.slice(2), io = { out: (s) => proc
     }
     const { processTranscript } = await import('./from-transcript.mjs');
     const r = await processTranscript({ lines, title: typeof o.title === 'string' ? o.title : basename(pos[0]).replace(/\.[^.]+$/, ''), date: typeof o.date === 'string' ? o.date : null, lang: o.lang, llm, organiserKey: orgName, onProgress: (s) => io.err(`[seal] ${s}\n`) });
-    const { publicBlocks, seals } = chathamPlus({ items: r.items, roster, organiser: orgP ? publicIdentity(orgP) : null });
-    const art = await sealArtefact({ meta: r.source.meta, publicBlocks, seals, signer });
+    const { publicBlocks, seals, highlights } = chathamPlus({ items: r.items, roster, organiser: orgP ? publicIdentity(orgP) : null, highlights: r.source.highlights });
+    const art = await sealArtefact({ meta: r.source.meta, publicBlocks, seals, highlights, signer });
     if (typeof o.source === 'string') writeFileSync(o.source, JSON.stringify(r.source, null, 2));
     const json = JSON.stringify(art, null, 2);
     if (typeof o.out === 'string') writeFileSync(o.out, json); else io.out(json + '\n');

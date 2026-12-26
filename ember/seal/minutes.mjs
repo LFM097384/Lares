@@ -13,6 +13,8 @@
 //               one is rewritten and CHECKED AGAIN; what does not pass after the last round is dropped;
 //   4. compare  the notes with the checked sentences: what is missing is added, what contradicts the notes is checked again
 //               with the objection in view, what is listed twice is left out.
+// `watch` {point(item), checked(item), gone(item)} is told about every draft, correction, check and removal as it happens (see
+// peek.mjs); it changes nothing here.
 // Every call starts with the same text, the numbered transcript, so all but the first are read from the provider's cache.
 // Code, not the model, verifies that every quote is in the transcript. Nothing here is a privacy step: the caller runs all
 // of them on the final text.
@@ -110,7 +112,8 @@ Output only JSON: {"views":[{"i":1,"state":"same"},{"i":2,"state":"settled","l":
 const norm = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /** Index of the line that contains a quoted passage word for word (punctuation and case aside), or -1. */
 export function findQuote(quote, lines) {
-  const q = norm(quote);
+  // the model likes to copy the beginning of the line as well ("12. [Speaker 2]: …"); that is no part of what was said
+  const q = norm(String(quote ?? '').replace(/^\s*(?:\d+\.\s*)?(?:\[?(?:Speaker|Person|发言者|人物)\s?\d+\]?\s*[:：]\s*)?/, ''));
   if (q.length < (/[\u3400-\u9fff]/.test(q) ? 4 : 8)) return lines.findIndex((l) => q.length > 1 && norm(l.text) === q);
   return lines.findIndex((l) => (l._n ??= norm(l.text)).includes(q));
 }
@@ -155,6 +158,7 @@ export async function dropTwins(llm, items) {
   return items.filter((x) => !gone.has(x));
 }
 
+const QUIET = { point() {}, checked() {}, gone() {} };
 const BASE = 'You work on the minutes of a meeting. First comes its transcript, one numbered line per turn; people are tokens such as [Speaker 2] or [发言者2]. What you have to do with it comes after the transcript. Answer with JSON only.';
 /** One call. The transcript always comes first and in the same words, so the provider reads it from its cache after the first call. */
 export const askLines = async (llm, lines, task, data, lang) => (await chatJSON(llm, [{ role: 'system', content: BASE }, { role: 'user', content: `LINES:\n${numbered(lines)}\n\n=== YOUR TASK ===\n${task}${data ? `\n\n${data}` : ''}\n\n${lang === 'zh' ? 'Write topics and sentences in Chinese (简体中文); 有观点提出 or 有建议提出 only for one view among several, never for a task, a fact or a decision.' : 'Write topics and sentences in English.'} Return the JSON now.` }], { temperature: 0 })).data;
@@ -165,14 +169,16 @@ export function plan(lines) {
   return { words, long, items: Math.min(80, long ? Math.round(18 + (words - LONG) / 700) : Math.max(6, Math.round(lines.length / 2.8))) };
 }
 
-async function write(llm, lines, lang, { items, long }) {
+async function write(llm, lines, lang, { items, long }, watch = QUIET) {
   const parts = [], n = Math.ceil(items / PART), size = Math.ceil(lines.length / n);
   for (let a = 0; a < lines.length; a += size) parts.push([a, Math.min(lines.length, a + size)]);
   const one = async ([a, b]) => {
     const room = Math.max(6, Math.round(items / parts.length));
     const scope = parts.length > 1 ? `This is a very long meeting; other writers do the rest. Write items only for matters raised in lines ${a + 1}–${b}, but read all lines: report how those matters ended, even when that is after line ${b}.\n\n` : '';
     const data = await askLines(llm, lines, `${WRITE}${long ? SELECT(room, Math.max(4, Math.round(room / 3))) : ''}`, `${scope}${long ? 'Remember: at' : 'At'} most ${long ? '' : 'about '}${room} items.`, lang);
-    return (Array.isArray(data?.sections) ? data.sections : []).flatMap((s) => (Array.isArray(s?.items) ? s.items : []).map((r) => readItem({ ...r, topic: s.topic }, lines)).filter(Boolean));
+    const got = (Array.isArray(data?.sections) ? data.sections : []).flatMap((s) => (Array.isArray(s?.items) ? s.items : []).map((r) => readItem({ ...r, topic: s.topic }, lines)).filter(Boolean));
+    got.forEach((x) => watch.point(x));
+    return got;
   };
   const first = await one(parts[0]); // alone: it fills the cache for the others
   return [...first, ...(await Promise.all(parts.slice(1).map(one))).flat()];
@@ -225,7 +231,7 @@ async function checkAll(llm, lines, items, lang) {
 }
 
 /** Views that the meeting settled or withdrew later are rewritten to their final state (and then checked like all others). */
-export async function followUp(llm, lines, items, lang) {
+export async function followUp(llm, lines, items, lang, watch = QUIET) {
   const views = items.filter((x) => x.kind === 'idea');
   if (!views.length) return;
   const data = await askLines(llm, lines, LATER, `DECISIONS:\n${items.filter((x) => x.kind === 'decision').map((x) => `- ${x.text}`).join('\n') || '(none)'}\n\nVIEWS:\n${views.map((x, i) => `${i + 1}. ${x.text} (lines ${x.lines.map((l) => l + 1).join(', ')})`).join('\n')}`, lang).catch(() => null);
@@ -233,6 +239,7 @@ export async function followUp(llm, lines, items, lang) {
     const x = views[Number(r?.i) - 1], text = plainText(r?.t), v = verifiedQuotes(r?.q, lines);
     if (!x || !/^(?:settled|withdrawn)$/.test(r?.state) || text.length < 8 || !v.lines.some((l) => l > x.lines[0])) continue;
     Object.assign(x, { text, kind: r.state === 'settled' ? 'decision' : x.kind, lines: [...new Set([...x.lines, ...v.lines])].sort((a, b) => a - b).slice(0, 12), quotes: v.quotes, fixes: x.fixes + 1 });
+    watch.point(x);
   }
 }
 
@@ -250,7 +257,7 @@ export function dedupe(items) {
 }
 
 /** Check, repair, check again. Mutates the items; returns {passed, dropped}. A repaired sentence never passes unchecked. */
-export async function settle(llm, lines, items, lang, rounds = ROUNDS) {
+export async function settle(llm, lines, items, lang, rounds = ROUNDS, watch = QUIET) {
   const passed = new Set(), dropped = [];
   let todo = items;
   for (let r = 0; r < rounds && todo.length; r++) {
@@ -258,33 +265,35 @@ export async function settle(llm, lines, items, lang, rounds = ROUNDS) {
     const next = [];
     todo.forEach((x, i) => {
       const v = res[i];
-      if (v?.ok) { x.kind = v.kind; x.lines = [...new Set([...x.lines, ...v.lines])].sort((a, b) => a - b).slice(0, 12); x.quotes = v.quotes; x.unchecked = false; passed.add(x); return; }
+      if (v?.ok) { if (v.kind !== x.kind) { x.kind = v.kind; watch.point(x); } x.lines = [...new Set([...x.lines, ...v.lines])].sort((a, b) => a - b).slice(0, 12); x.quotes = v.quotes; x.unchecked = false; passed.add(x); watch.checked(x); return; }
       if (!v) { x.unchecked = failed.has(x); next.push(x); return; }
-      if (v.text.length < 4) { dropped.push({ ...x, why: v.why }); return; }
+      if (v.text.length < 4) { dropped.push({ ...x, why: v.why }); watch.gone(x); return; }
       if (v.text === x.text && v.kind === x.kind) { next.push(x); return; }
       Object.assign(x, { text: v.text, kind: v.kind, lines: v.lines, quotes: v.quotes, fixes: x.fixes + 1, issue: v.why, unchecked: false });
+      watch.point(x);
       delete x.objection; // it was about the old wording
       next.push(x);
     });
     todo = next;
   }
   // the model could not be reached for these: keep them, marked, so that the organiser decides (never silently vouched for)
-  for (const x of todo) if (x.unchecked) passed.add(x); else dropped.push({ ...x });
+  for (const x of todo) if (x.unchecked) passed.add(x); else { dropped.push({ ...x }); watch.gone(x); }
   return { passed, dropped };
 }
 
-export async function writeMinutes(llm, input, { lang = 'en', audit = null } = {}) {
+export async function writeMinutes(llm, input, { lang = 'en', audit = null, watch = QUIET } = {}) {
   const lines = input.map((l) => ({ who: String(l.who), text: String(l.text) })), size = plan(lines);
-  const first = await write(llm, lines, lang, size);
+  const first = await write(llm, lines, lang, size, watch);
   if (!first.length) throw new Error('no items');
-  const [a, noted] = await Promise.all([followUp(llm, lines, first, lang).then(() => settle(llm, lines, first, lang)), notes(llm, lines, lang, size)]);
+  const [a, noted] = await Promise.all([followUp(llm, lines, first, lang, watch).then(() => settle(llm, lines, first, lang, ROUNDS, watch)), notes(llm, lines, lang, size)]);
   const passed = first.filter((x) => a.passed.has(x));
   const none = { missing: [], twice: [], doubt: [] };
   // `audit(lines, items)`: another reader, possibly another model → [[item, what is wrong], …]
   const [extra, audited] = await Promise.all([complete(llm, lines, passed, lang, noted, size).catch(() => none), audit ? audit(lines, passed).catch(() => []) : []]);
   // an objection goes back to the checker, which reads the lines again and has the last word
+  extra.missing.forEach((x) => watch.point(x));
   const doubted = [...extra.doubt, ...audited].map(([x, why]) => Object.assign(x, { objection: x.objection ? `${x.objection}; ${why}` : why }));
-  const [again, added] = await Promise.all([doubted.length ? settle(llm, lines, [...new Set(doubted)], lang) : { passed: new Set(), dropped: [] }, extra.missing.length ? settle(llm, lines, extra.missing, lang) : { passed: new Set(), dropped: [] }]);
+  const [again, added] = await Promise.all([doubted.length ? settle(llm, lines, [...new Set(doubted)], lang, ROUNDS, watch) : { passed: new Set(), dropped: [] }, extra.missing.length ? settle(llm, lines, extra.missing, lang, ROUNDS, watch) : { passed: new Set(), dropped: [] }]);
   for (const x of doubted) delete x.objection;
   const out = new Set(doubted.filter((x) => !again.passed.has(x)));
   // the model calls two points on one topic "twice": only a sentence whose words are mostly in the other one may go
@@ -296,5 +305,7 @@ export async function writeMinutes(llm, input, { lang = 'en', audit = null } = {
     if (at >= 0) items.splice(at + 1, 0, x); else items.push(x);
   }
   if (!items.length) throw new Error('no item passed the check');
-  return { items: await dropTwins(llm, dedupe(items)).catch(() => dedupe(items)), dropped: [...a.dropped, ...again.dropped, ...added.dropped] };
+  const left = await dropTwins(llm, dedupe(items)).catch(() => dedupe(items));
+  for (const x of [...passed, ...extra.missing]) if (!left.includes(x)) watch.gone(x);
+  return { items: left, dropped: [...a.dropped, ...again.dropped, ...added.dropped] };
 }

@@ -97,8 +97,8 @@ export class Public {
     if (mine.meetings >= (code.daily ?? L.codeMeetings)) return { status: 429, error: 'code_used_up' };
     if (u.meetings >= L.meetingsPerDay) return { status: 429, error: 'day_full' };
     if (this.jobs.size >= L.jobs) return { status: 429, error: 'busy' };
-    // about 25 model calls read the transcript; most of it comes from the provider's cache, a burst of parallel calls does not
-    const t = tokensOf(text) + 3000, max = (t * 12 * price.miss + t * 25 * price.hit + 60_000 * price.out) / 1e6;
+    // about 30 model calls read the transcript; most of it comes from the provider's cache, a burst of parallel calls does not
+    const t = tokensOf(text) + 3000, max = (t * 13 * price.miss + t * 30 * price.hit + 64_000 * price.out) / 1e6;
     if (!this.room(max)) return { status: 429, error: 'budget' };
     mine.meetings++; u.meetings++; this.saveUsage();
     const job = { max, usd: 0, over: false }; this.jobs.add(job);
@@ -107,7 +107,7 @@ export class Public {
   /** Run fn as this job; its model calls are charged to it. */
   run(job, fn) { return this.job.run(job, fn).finally(() => this.jobs.delete(job)); }
   /** For work resumed after a restart: it was counted when it was first admitted. */
-  resume(text, price) { const t = tokensOf(text) + 3000, job = { max: (t * 12 * price.miss + t * 25 * price.hit + 60_000 * price.out) / 1e6, usd: 0, over: false }; this.jobs.add(job); return job; }
+  resume(text, price) { const t = tokensOf(text) + 3000, job = { max: (t * 13 * price.miss + t * 30 * price.hit + 64_000 * price.out) / 1e6, usd: 0, over: false }; this.jobs.add(job); return job; }
 
   admitAsk(user, chars, price) {
     const L = this.limits, code = this.codeOf(user), u = this.usage();
@@ -167,4 +167,4 @@ export const HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000',
 };
 /** A request path with everything personal taken out, for the log. */
-export const routeOf = (p) => (/^\/api\//.test(p) ? (/^\/api\/[a-z]+(?:\/[a-z]+)?$/.test(p) ? p : (/^\/api\/(?:v|public|claim|seat|meetings)\/[^/]+(\/(?:draft|notes|publish|convert|events|artefact|public|share|retry|speakers))?/.exec(p) || []).slice(0, 1).map((x) => x.replace(/^(\/api\/[a-z]+\/)[^/]+/, '$1:id'))[0] || '/api/?') : 'page');
+export const routeOf = (p) => (/^\/api\//.test(p) ? (/^\/api\/[a-z]+(?:\/[a-z]+)?$/.test(p) ? p : (/^\/api\/(?:v|public|claim|seat|meetings)\/[^/]+(\/(?:draft|transcript|notes|publish|convert|events|artefact|public|share|retry|speakers))?/.exec(p) || []).slice(0, 1).map((x) => x.replace(/^(\/api\/[a-z]+\/)[^/]+/, '$1:id'))[0] || '/api/?') : 'page');

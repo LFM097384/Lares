@@ -15,6 +15,9 @@
 //   {type:'sealBlock', blockId}           the whole block becomes one room-only seal; its topic becomes the neutral one
 //   {type:'edit', blockId, text, topic?}  new public text (and topic). See "Edits and placeholders" below.
 //   {type:'drop', blockId}                the block is removed for everyone
+//   {type:'owners', blockId, owners}      owners: [{label}|{name}], the whole new list; [] takes them off. Tasks and decisions only.
+//   {type:'showOwners', on}               on:false: nobody's version names who is responsible, in the whole meeting
+//   {type:'highlights', ids}              the up to three points shown first. A point that is dropped or sealed later leaves the list.
 // Edits and placeholders:
 //   · a placeholder kept in the new text (anywhere, also moved) keeps its seal;
 //   · a placeholder left out removes that seal: its content is then in nobody's version, it does not become public;
@@ -23,6 +26,7 @@
 //     figure or a sealed name that is public nowhere else. Use `unseal` to publish it on purpose. A free PARAPHRASE of
 //     sealed content cannot be detected; the cue-based flags of buildReview() are the only net under that.
 import { TOKEN_RE, terms, overlap } from './lexical.mjs';
+import { ownable, cleanOwners, cleanHighlights, mostlyPublic, itemIds, MAX_HIGHLIGHTS } from './owners.mjs';
 import { confidentialFigures, figureSpans, hasPersonalCue as anyPersonalCue, personalCueIn, SECRET_TOPICS } from './sensitive.mjs';
 
 export const MAX_TEXT = 4000;
@@ -42,10 +46,9 @@ export class ReviewError extends Error {
 // ── working form: blocks with ⟦id⟧ placeholders ──────────────────────────────────────────────────────────────────────
 function toBlocks(source) {
   if (!source || typeof source !== 'object' || !Array.isArray(source.items) || !source.items.every((it) => it && typeof it === 'object')) throw new ReviewError('bad_source');
-  const ids = source.items.map((it) => it.id);
-  const keep = ids.every((x) => /^b\d+$/.test(x ?? '')) && new Set(ids).size === ids.length;
+  const ids = itemIds(source.items);
   return source.items.map((it, i) => {
-    const id = keep ? it.id : `b${i + 1}`;
+    const id = ids[i];
     const all = [
       ...(it.names || []).map((n) => ({ find: String(n?.token ?? ''), kind: 'name', plaintext: String(n?.realName ?? ''), public: !!n?.public, id: n?.id, category: 'name', by: n?.by || 'gate' })),
       ...(it.sensitive || []).map((s) => ({ find: String(s?.placeholderText ?? ''), kind: 'sensitive', plaintext: String(s?.plaintext ?? ''), id: s?.id, category: s?.category || 'other', by: s?.by || null })),
@@ -68,19 +71,21 @@ function toBlocks(source) {
     // eslint-disable-next-line no-control-regex
     text = text.split(/(\u0001\d+\u0001)/).map((p) => (/^\u0001\d+\u0001$/.test(p) ? marks[Number(p.slice(1, -1))] : plain(p))).join('');
     return { id, topic: plain(it.topic), kind: it.kind, text, seals, provenance: [...(it.provenance || [])], origin: it.origin || 'minutes', repaired: !!it.repaired, verified: !!it.verified,
-      evidence: [...(it.evidence || [])], check: it.check ? { ...it.check } : null, edited: !!it.edited, mseq: Number(it.mseq) || 0 };
+      evidence: [...(it.evidence || [])], check: it.check ? { ...it.check } : null, edited: !!it.edited, mseq: Number(it.mseq) || 0, owners: ownable(it.kind) ? cleanOwners(it.owners, source.speakers) : [] };
   });
 }
 const toSource = (source, blocks) => {
-  const out = structuredClone({ ...source, items: [] });
+  const out = structuredClone({ ...source, items: [], highlights: shownFirst(source.highlights, blocks), showOwners: source.showOwners !== false });
   out.items = blocks.map((b) => ({ id: b.id, topic: b.topic, kind: b.kind, text: b.text, provenance: b.provenance,
     sensitive: b.seals.filter((s) => s.kind === 'sensitive').map((s) => ({ placeholderText: `⟦${s.id}⟧`, plaintext: s.plaintext, id: s.id, category: s.category, by: s.by })),
     names: b.seals.filter((s) => s.kind === 'name').map((s) => ({ token: `⟦${s.id}⟧`, realName: s.plaintext, public: false, id: s.id, by: s.by })),
-    origin: b.origin, repaired: b.repaired, verified: b.verified, evidence: b.evidence, check: b.check, edited: b.edited, mseq: b.mseq }));
+    origin: b.origin, repaired: b.repaired, verified: b.verified, evidence: b.evidence, check: b.check, edited: b.edited, mseq: b.mseq, owners: b.owners }));
   return out;
 };
 const literal = (text) => text.replace(PH_RE, ' \u2063 '); // what is public in a block's text; the separator stops matches across a seal
 const fill = (text, seals) => { const by = new Map(seals.map((s) => [s.id, s.plaintext])); return text.replace(PH_RE, (m, id) => by.get(id) ?? m); };
+const canLead = (b) => !!b && mostlyPublic(literal(b.text), b.seals.map((s) => s.plaintext));
+const shownFirst = (ids, blocks) => cleanHighlights(ids, (id) => canLead(blocks.find((b) => b.id === id)));
 const prune = (b) => { const left = new Set([...b.text.matchAll(PH_RE)].map((m) => m[1])); b.seals = b.seals.filter((s) => left.has(s.id)); };
 
 export const resolveSource = (source) => toSource(source, toBlocks(source));
@@ -113,7 +118,7 @@ function exposed(newPublic, blocks) {
 // ── applyReview ──────────────────────────────────────────────────────────────────────────────────────────────────────
 export function applyReview(source, decisions = []) {
   if (!Array.isArray(decisions)) throw new ReviewError('bad_decisions');
-  let blocks = toBlocks(source);
+  let blocks = toBlocks(source), highlights = source.highlights, showOwners = source.showOwners !== false;
   const room = zhOf(source) ? ROOM.zh : ROOM.en;
   decisions.forEach((d, i) => {
     const bad = (code, extra) => { throw new ReviewError(code, i, extra); };
@@ -159,11 +164,24 @@ export function applyReview(source, decisions = []) {
         break;
       }
       case 'drop': { const b = block(); blocks = blocks.filter((x) => x !== b); break; }
+      case 'owners': {
+        const b = block();
+        if (!ownable(b.kind)) bad('not_a_task');
+        b.owners = cleanOwners(d.owners, source.speakers, { strict: true }) || bad('bad_owner');
+        break;
+      }
+      case 'showOwners': { if (typeof d.on !== 'boolean') bad('bad_flag'); showOwners = d.on; break; }
+      case 'highlights': {
+        if (!Array.isArray(d.ids) || d.ids.length > MAX_HIGHLIGHTS || !d.ids.every((id) => canLead(blocks.find((b) => b.id === id)))) bad('bad_highlight');
+        highlights = d.ids;
+        break;
+      }
       default: bad('unknown_type');
     }
     blocks.forEach(prune);
+    highlights = shownFirst(highlights, blocks); // gone is gone: a point sealed and then opened again does not come back by itself
   });
-  return toSource(source, blocks);
+  return toSource({ ...source, highlights, showOwners }, blocks);
 }
 
 // ── buildReview ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -210,7 +228,7 @@ const DECIDED = /\b(?:decision|decid\w+|agree[ds]?|agreement|let['’]?s|approve
 const TASK = /\b(?:will|['’]?ll|can you|could you|please|need(?:s)? to|by (?:mon|tues|wednes|thurs|fri|satur|sun)day|by \w+ \d+|due|owns?|send|have to|going to)\b|['’]ll\b|请|负责|之前|前交|要/i;
 const NOT_A_NAME = new Set('january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday english chinese room-only ember decision'.split(' '));
 // 小周, 老王: how colleagues are called in Chinese; not a speaker label, so the masking does not know them
-const NICK_ZH = /(?<![\u4e00-\u9fff大中从])[小老][王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范石廖贾夏韦付方邹熊孟秦邱侯江尹薛闫段雷](?![\u4e00-\u9fff]{0,1}(?:期|末|年|会|边|围|面|里|程|块|学))|(?<=[留请让找跟和与由给叫问是])[小老][王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范石廖贾夏韦付方邹熊孟秦邱侯江尹薛闫段雷]/gu;
+export const NICK_ZH = /(?<![\u4e00-\u9fff大中从])[小老][王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范石廖贾夏韦付方邹熊孟秦邱侯江尹薛闫段雷](?![\u4e00-\u9fff]{0,1}(?:期|末|年|会|边|围|面|里|程|块|学))|(?<=[留请让找跟和与由给叫问是])[小老][王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范石廖贾夏韦付方邹熊孟秦邱侯江尹薛闫段雷]/gu;
 const SEVERITY = { high: 3, medium: 2, low: 1 };
 
 function scorer(source) {
@@ -228,11 +246,11 @@ function scorer(source) {
 }
 
 /**
- * buildReview(source) → {summary, blocks, flags}
+ * buildReview(source) → {summary, blocks, flags, highlights:[block id], showOwners}
  *   summary: {lines, blocks, sealed, needsAttention, checked}   needsAttention = blocks with a high or medium flag;
  *            checked = the second accuracy pass by the model ran (false: no model, or it failed)
  *   blocks:  [{id, topic, kind, text, seals:[{id, kind, plaintext, reason, category, confidence}], evidence:[{speaker, text}],
- *              flags:[{code, severity:'high'|'medium'|'low', detail, sealId?}], edited}]
+ *              flags:[{code, severity:'high'|'medium'|'low', detail, sealId?}], edited, owners:[{label|null, name}]}]
  *   flags:   the same shape, about the title.
  */
 export function buildReview(source) {
@@ -289,13 +307,13 @@ export function buildReview(source) {
     sealed += b.seals.length;
     return { id: b.id, topic: b.topic, kind: b.kind, text: b.text,
       seals: b.seals.map((s) => ({ id: s.id, kind: s.kind, plaintext: s.plaintext, reason: (REASON[s.category] || REASON.other) + (BY[s.by] || ''), category: s.category, confidence: CONFIDENCE[s.by] || 'medium' })),
-      evidence: evidence.map((l) => ({ ...l })), flags, edited: b.edited };
+      evidence: evidence.map((l) => ({ ...l })), flags, edited: b.edited, owners: b.owners };
   });
   const title = String(source.meta?.title ?? ''), flags = [];
   const inTitle = seen(title);
   if (inTitle.length) flags.push({ code: 'name-in-title', severity: 'high', detail: `The title is public and contains a private name: ${inTitle[0]}.` });
   else if (hasPersonalCue(title)) flags.push({ code: 'personal-in-title', severity: 'high', detail: 'The title is public and touches on a personal matter.' });
-  return { summary: { lines: lines.length, blocks: out.length, sealed, needsAttention, checked: !!source.checked }, blocks: out, flags };
+  return { summary: { lines: lines.length, blocks: out.length, sealed, needsAttention, checked: !!source.checked }, blocks: out, flags, highlights: shownFirst(source.highlights, blocks), showOwners: source.showOwners !== false };
 }
 
 /** Split review text for rendering: [{text, start, end} | {sealId, start, end}] (offsets as `seal` decisions need them). */

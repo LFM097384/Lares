@@ -10,7 +10,7 @@ import { readFileSync, existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.mjs';
 import { parseTranscriptFile } from '../../ember/seal/transcript.mjs';
-import { citedRefs } from './llm.mjs';
+import { citedRefs, citedBlocks } from './llm.mjs';
 import * as seal from './seal-adapter.mjs';
 import { Recordings, recordingRoutes } from './record/recordings.mjs';
 import { makeEngine } from './record/engine.mjs';
@@ -27,7 +27,6 @@ const MAX_PUBLISH = 24 * 1024 * 1024; // a source is larger than the transcript 
 const parseTranscript = (text) => parseTranscriptFile(String(text).replace(/[^\S\n]{4,}/g, '   '));
 const tag = (id) => String(id).slice(0, 6); // the log names a meeting by the start of its id: the whole id opens the public layer
 const isLinks = (m) => m.flow === 'links';
-const slotsFor = (n) => Math.ceil(Math.max(1, n) / 8) * 8; // key entries per seal: multiples of 8, so a file shows only a rough group size
 /** The digest that ties a published source to the one Ember produced. The source carries a random salt, so it cannot be guessed. */
 const sourceDigest = async (source) => seal.b64u(await seal.sha256(seal.utf8(seal.canonical(source))));
 // what may be stored / logged about a failure: never text from a model or the transcript (JSON.parse errors quote their input)
@@ -40,14 +39,17 @@ export function safeError(e) {
 export const STEPS = ['names', 'write', 'check', 'privacy', 'recheck', 'seal'];
 /**
  * Which step a model call belongs to, told from the opening words of its system prompt (ember/seal/minutes.mjs,
- * from-transcript.mjs, ember/core/gate). The pipeline itself reports only its start and end; a prompt nobody recognises
+ * from-transcript.mjs, ember/core/gate) or, where the transcript comes first, of the task after it. The pipeline itself reports only its start and end; a prompt nobody recognises
  * changes nothing on the screen. test/progress.test.mjs fails when the prompts and these patterns drift apart.
  */
 export const stageOf = (system) => (/^You write the minutes of a meeting/.test(system) ? 'write'
   : /^You (?:check that the minutes of a meeting are complete|are the strictest reader of the minutes|get the numbered transcript LINES of a meeting)/.test(system) ? 'check'
     : /^You (?:are a red-team re-identification analyst|prepare sealed meeting minutes)/.test(system) ? 'privacy'
       : /^You audit meeting minutes/.test(system) ? 'recheck' : null);
-const watched = (gate, onStage) => gate && { ...gate, chat: (messages, opts) => { const s = stageOf(String(messages?.[0]?.content ?? '')); if (s) onStage(s); return gate.chat(messages, opts); } };
+const taskOf = (messages) => stageOf(String(messages?.[0]?.content ?? '')) || stageOf(String(messages?.at(-1)?.content ?? '').split('\n=== YOUR TASK ===\n')[1] || '');
+const watched = (gate, onStage) => gate && { ...gate, chat: (messages, opts) => { const s = taskOf(messages); if (s) onStage(s); return gate.chat(messages, opts); } };
+
+const tally = (items) => ({ decisions: items.filter((x) => x.kind === 'decision').length, todos: items.filter((x) => x.kind === 'todo').length });
 
 export async function verifyLogin(sigPub, challenge, signatureB64u) {
   try {
@@ -61,9 +63,9 @@ const validPub = (p) => p && typeof p.id === 'string' && /^[\w-]{4,128}$/.test(p
 const pubOf = (u) => u && { id: u.id, name: u.name, encPub: u.encPub, sigPub: u.sigPub };
 
 // slowMs:每步之间人为停顿(只给测试截进度图用)
-export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0, defaultFlow = 'links', pub = null, plainDir, engine = null } = {}) { // pub:公开模式(server/public.mjs);本地是 null
+export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0, defaultFlow = 'links', pub = null, plainDir, engine = null, keys = null } = {}) { // keys: makeKeyStore() (llm.mjs), only on the user's own computer; // pub:公开模式(server/public.mjs);本地是 null
   const store = new Store(dataDir, { plainDir });
-  if (pub) { pub.attach(store); demo = false; defaultFlow = 'links'; }
+  if (pub) { keys = null; pub.attach(store); demo = false; defaultFlow = 'links'; }
   else engine ||= makeEngine({ dir: process.env.EMBER_HUB_SPEECH || path.join(dataDir, 'speech'), log }); // recording: only on the user's own computer
   const COOKIE = pub ? '__Host-eh_sid' : 'eh_sid', sidOf = (req) => new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`).exec(req.headers.cookie || '')?.[1];
   const SESSION_MS = 90 * 86_400_000, expiresAt = (m) => (pub ? new Date(Date.parse(m.createdAt) + pub.limits.days * 86_400_000).toISOString() : null);
@@ -74,6 +76,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   if (!ember) ember = store.write('ember-identity.json', await seal.generateIdentity({ name: 'Ember' }));
   const challenges = new Map(); // challenge -> expiry
   const listeners = new Map(); // meetingId -> Set(res)
+  const peeks = new Map(); // meetingId -> what the organiser has seen so far of minutes in the making. Memory only: gone when the work ends
   const queues = new Map(); // meetingId -> Promise(串行重封)
 
   const serial = (id, fn) => { const p = (queues.get(id) || Promise.resolve()).then(fn, fn); queues.set(id, p.catch(() => {})); return p; };
@@ -82,6 +85,24 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     for (const res of listeners.get(m.id) || []) res.write(`data: ${JSON.stringify(progressOf(m))}\n\n`);
   }
   const progressOf = (m) => ({ id: m.id, status: m.status, steps: m.steps, error: m.error || null });
+
+  /** Masked intermediate results, for the organiser's own pages only. Never stored, never logged (what is said in them is in the draft). */
+  function peek(m, e) {
+    if (!peeks.has(m.id)) peeks.set(m.id, { points: new Map() });
+    const p = peeks.get(m.id), at = p.points.get(e.id);
+    if (e.what === 'names' || e.what === 'topics') p[e.what] = e;
+    else if (e.what === 'point') p.points.set(e.id, { point: e });
+    else if (e.what === 'gone') p.points.delete(e.id);
+    else if (at) at[e.what] = e;
+    for (const res of listeners.get(m.id) || []) if (res.organiser) res.write(`data: ${JSON.stringify(e)}\n\n`);
+  }
+  const peeksSoFar = (id) => { const p = peeks.get(id); return p ? [p.names, p.topics, ...[...p.points.values()].flatMap((x) => [x.point, x.checked, x.sealed])].filter(Boolean) : []; };
+  /** How many decisions and tasks a meeting has, for the library. Older meetings: counted from the public part of their file. */
+  function tallyOf(m) {
+    if (m.tally) return m.tally;
+    const blocks = m.status === 'ready' && store.artefact(m.id)?.blocks;
+    return blocks ? (m.tally = tally(blocks)) : null;
+  }
 
   function roleOf(m, user) {
     if (!user) return { role: 'outsider' };
@@ -107,6 +128,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     const organiser = pubOf(store.users[m.ownerId]);
     const artefact = await seal.resealFor(source, rosterOf(m), { signer: ember, organiser });
     store.saveArtefact(m.id, artefact);
+    m.tally = tally(artefact.blocks);
     m.sealedAt = new Date().toISOString();
     m.version = (m.version || 0) + 1;
     store.saveMeeting(m);
@@ -132,7 +154,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     if (!reviewed.items.length) return no(400, 'nothing_to_publish');
     // recipients: {label|null, pub}. label = a speaker label of this meeting (gets the attributions), null = was there, did not speak
     if (!Array.isArray(recipients) || recipients.length > (pub?.limits.recipients ?? 200)) return no(400, 'bad_recipient', { code: 'bad_list', index: null });
-    const me = pubOf(user), roster = {}, seenKeys = new Set(), clean = [];
+    const me = pubOf(user), labels = new Set(), seenKeys = new Set(), clean = [];
     for (const [index, r] of recipients.entries()) {
       const bad = (code) => no(400, 'bad_recipient', { code, index });
       const label = r?.label ?? null;
@@ -144,24 +166,18 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       } catch { pub = null; }
       if (!pub) return bad('bad_key');
       if (label !== null && !source.speakers.includes(label)) return bad('unknown_label');
-      if (label !== null && Object.hasOwn(roster, `s:${label}`)) return bad('duplicate_label');
+      if (label !== null && labels.has(label)) return bad('duplicate_label');
       if (seenKeys.has(pub.encPub.x)) return bad('duplicate_key');
-      seenKeys.add(pub.encPub.x);
+      seenKeys.add(pub.encPub.x); labels.add(label);
       pub = { id: pub.id, name: '', encPub: { kty: 'OKP', crv: 'X25519', x: pub.encPub.x }, sigPub: { kty: 'OKP', crv: 'Ed25519', x: pub.sigPub.x } };
-      roster[label === null ? `a:${index}` : `s:${label}`] = pub;
       clean.push({ label, pub });
     }
-    // the organiser's own seat (chosen at import) is theirs unless the list says otherwise
-    if (source.organiserKey && !roster[`s:${source.organiserKey}`] && !seenKeys.has(me.encPub.x)) roster[`s:${source.organiserKey}`] = me;
-    reviewed.items = reviewed.items.map((it) => ({ ...it, provenance: it.provenance.map((k) => `s:${k}`) }));
-    const revision = (m.revision || 0) + 1, readers = new Set([...Object.values(roster), me].map((p) => p.encPub.x)).size;
-    // only these fields are signed and public; nothing else from the private source can slip into meta
-    reviewed.meta = { meetingId: m.id, title: m.title, date: m.date, lang: source.meta.lang, participants: source.meta.participants, revision };
-    const artefact = await seal.resealFor(reviewed, roster, { signer: ember, organiser: me, slots: slotsFor(readers) });
+    const revision = (m.revision || 0) + 1, { source: out, roster, slots } = seal.publishable({ reviewed, recipients: clean, organiser: me, meta: { meetingId: m.id, title: m.title, date: m.date }, revision });
+    const artefact = await seal.resealFor(out, roster, { signer: ember, organiser: me, slots });
     const draft = await seal.sealBox(me, { v: 1, source, decisions, recipients: clean }, { context: `draft:${m.id}` });
     store.saveArtefact(m.id, artefact);
     store.saveDraft(m.id, draft);
-    Object.assign(m, { status: 'ready', revision, version: revision, recipientCount: clean.length, sealedAt: new Date().toISOString() });
+    Object.assign(m, { status: 'ready', revision, version: revision, recipientCount: clean.length, tally: tally(artefact.blocks), sealedAt: new Date().toISOString() });
     m.publishedAt ||= m.sealedAt;
     store.saveMeeting(m);
     log(`meeting ${tag(m.id)} published, revision ${revision}`);
@@ -190,15 +206,17 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     const reach = (name) => {
       const i = m.steps.findIndex((s) => s.name === name), now = m.steps.findIndex((s) => s.state === 'active');
       if (i < 0 || (now >= 0 && i <= now)) return;
+      if (name === 'recheck' && now < STEPS.indexOf('privacy')) return; // the writer has its own second reader
       m.steps.forEach((s, k) => { s.state = k < i ? 'done' : k === i ? 'active' : 'pending'; });
       store.saveMeeting(m); emit(m);
     };
+    peeks.delete(m.id);
     const pause = () => slowMs && new Promise((r) => setTimeout(r, slowMs));
     try {
       reach('names');
       await pause();
       const onProgress = (p) => { if (p === 'minutes') reach('write'); };
-      const out = await seal.processTranscript({ lines, title: m.title, date: m.date, lang: m.lang === 'auto' ? null : m.lang, llm: watched(llm.gate, reach), organiserKey: organiserLabel || null, onProgress, review: isLinks(m) });
+      const out = await seal.processTranscript({ lines, title: m.title, date: m.date, lang: m.lang === 'auto' ? null : m.lang, llm: watched(llm.gate, reach), organiserKey: organiserLabel || null, onProgress, onPeek: (e) => peek(m, e), review: isLinks(m) });
       if (job?.over) throw new Error('budget'); // some steps fall back to rules when a call fails; minutes written that way must not pass for finished ones
       await pause();
       reach('seal'); await pause();
@@ -208,6 +226,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
         await saveDraft(m, { v: 1, source, decisions: [], recipients: [] });
         m.sourceDigest = await sourceDigest(source);
         m.speakerCount = source.speakers.length;
+        m.tally = tally(source.items);
         m.status = 'review'; m.error = null;
         store.saveMeeting(m);
       } else {
@@ -227,14 +246,14 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       for (const s of m.steps) if (s.state === 'active') s.state = 'error';
       store.saveMeeting(m); emit(m);
       log(`meeting ${tag(m.id)} failed: ${m.error}`);
-    }
+    } finally { peeks.delete(m.id); }
   }
 
   // re-run a meeting from its stored transcript (startup recovery / Retry); false when the transcript is gone
   const plainText = (lines) => lines.map((l) => l.text).join('\n');
   function restart(m, job = null) {
     const t = store.transcript(m.id);
-    if (!t?.lines?.length) return false;
+    if (!t?.lines?.length || keys?.missing) return false; // without a key the rules alone would write the minutes, and nobody would know
     m.status = 'processing'; m.error = null;
     m.steps = STEPS.map((name) => ({ name, state: 'pending' }));
     store.saveMeeting(m); emit(m);
@@ -276,7 +295,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       for (const u of Object.values(store.users)) if (u.shares?.includes(m.shareToken)) { u.shares = u.shares.filter((t) => t !== m.shareToken); touched = true; }
       if (touched) store.saveUsers();
     }
-    store.removeMeeting(m.id);
+    store.removeMeeting(m.id); peeks.delete(m.id);
     for (const res of listeners.get(m.id) || []) res.end();
     listeners.delete(m.id);
   }
@@ -335,7 +354,8 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     const r = roleOf(m, user);
     return { id: m.id, title: m.title, date: m.date, lang: m.lang, status: m.status, role: r.role, label: r.label, organiser: !!r.organiser,
       flow: isLinks(m) ? 'links' : 'legacy', revision: m.revision || 0, publishedAt: m.publishedAt || null, recipients: m.recipientCount ?? null,
-      speakers: m.speakerCount ?? m.speakers.length, claimed: m.speakers.filter((s) => s.claimedBy).length, createdAt: m.createdAt, expiresAt: expiresAt(m), shared: !!m.shareToken };
+      speakers: m.speakerCount ?? m.speakers.length, claimed: m.speakers.filter((s) => s.claimedBy).length, createdAt: m.createdAt, expiresAt: expiresAt(m), shared: !!m.shareToken,
+      decisions: tallyOf(m)?.decisions ?? null, todos: tallyOf(m)?.todos ?? null };
   }
   function meetingDetail(m, user, origin) {
     const d = { ...meetingSummary(m, user), steps: m.steps, error: m.error || null, version: m.version || 0, sealedAt: m.sealedAt || null };
@@ -373,6 +393,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   /** A new meeting from a transcript; the work starts at once in the background. */
   function createMeeting(user, b, origin) {
     const no = (status, code) => Object.assign(new Error(code), { status, code });
+    if (keys?.missing) throw no(409, 'key_missing');
     const long = pub && tooLong(b.transcript); if (long) throw no(413, long);
     const parsed = parseTranscript(String(b.transcript || ''));
     if (!parsed.lines.length) throw no(400, 'empty_transcript');
@@ -401,7 +422,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     const origin = pub ? pub.origin : `http://${req.headers.host || 'localhost'}`;
     let mm;
 
-    if (p === '/api/config' && method === 'GET') return send(res, 200, { demo, llm: llm.mode, ember: seal.publicIdentity(ember), ...(pub ? { public: pub.config(), recording: false } : {}) });
+    if (p === '/api/config' && method === 'GET') return send(res, 200, { demo, llm: llm.mode, ...(pub ? {} : { key: keys?.missing ? 'missing' : 'ok' }), ember: seal.publicIdentity(ember), ...(pub ? { public: pub.config(), recording: false } : {}) });
     if (pub) {
       // not offered here: the old seat flow keeps speaker names in the clear, demo logins hand out private keys, and recording
       // promises that audio stays on the user's own computer, which this server is not
@@ -413,6 +434,15 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
         const no = tryCode((await body(req, pub.limits.authBody)).code, ip, (c) => { user.invite = c.id; store.saveUsers(); });
         return no ? fail(res, no.status, no.error) : send(res, 200, { user: meOf(user) });
       }
+    }
+    if (keys && p === '/api/key' && method === 'PUT') {
+      // before there is a login. Only a page of this hub, opened on this computer: a site that points its own name at 127.0.0.1 has another Host
+      const o = req.headers.origin;
+      if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.headers.host || '') || !o || !URL.canParse(o) || new URL(o).host !== req.headers.host) return fail(res, 403, 'bad_origin');
+      const { key } = await body(req, 16 * 1024);
+      try { llm = await keys.set(key); } catch (e) { if (!e.status) throw e; return fail(res, e.status, e.code); }
+      log('a DeepSeek key was set from the page');
+      return send(res, 200, { ok: true, model: llm.model });
     }
     if (p === '/api/auth/challenge' && method === 'GET') {
       const c = tok(24); challenges.set(c, Date.now() + 5 * 60_000);
@@ -540,6 +570,10 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
         m.title = title; store.saveMeeting(m);
         return send(res, 200, meetingDetail(m, user, origin));
       }
+      if (sub === '/transcript' && method === 'GET' && isOwner) { // only while it is on the disk anyway; it goes when the draft is done
+        const t = ['processing', 'error'].includes(m.status) && store.transcript(m.id);
+        return t?.lines?.length ? send(res, 200, { lines: t.lines.map((l) => [l.speaker, l.text]) }) : fail(res, 404, 'not_found');
+      }
       if (sub === '/draft' && method === 'GET' && isOwner) {
         const box = isLinks(m) && store.draft(m.id);
         return box ? send(res, 200, { box, notes: store.notes(m.id), notesRev: m.notesRev || 0, status: m.status, revision: m.revision || 0 }) : fail(res, 409, 'no_draft');
@@ -577,6 +611,8 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
         res.write(`data: ${JSON.stringify(progressOf(m))}\n\n`);
         if (!listeners.has(m.id)) listeners.set(m.id, new Set());
         if (pub && listeners.get(m.id).size >= 10) return res.end();
+        res.organiser = isOwner;
+        if (isOwner) for (const e of peeksSoFar(m.id)) res.write(`data: ${JSON.stringify(e)}\n\n`);
         listeners.get(m.id).add(res);
         req.on('close', () => listeners.get(m.id)?.delete(res));
         return;
@@ -602,6 +638,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       }
       if (sub === '/retry' && method === 'POST' && isOwner) {
         if (m.status !== 'error') return fail(res, 409, 'not_failed');
+        if (keys?.missing) return fail(res, 409, 'key_missing');
         const kept = pub && store.transcript(m.id);
         if (pub && !kept?.lines?.length) return fail(res, 409, 'no_transcript');
         const ok = pub?.admit(user, plainText(kept.lines), priceOf(llm.model)); if (ok?.error) return fail(res, ok.status, ok.error);
@@ -620,9 +657,11 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       return fail(res, 404, 'not_found');
     }
     if (p === '/api/ask' && method === 'POST') {
+      if (keys?.missing) return fail(res, 409, 'key_missing');
       const b = await body(req);
       const question = String(b.question || '').trim().slice(0, 2000);
       if (!question) return fail(res, 400, 'empty_question');
+      const today = dayOf(b.today);
       const context = (Array.isArray(b.context) ? b.context : []).slice(0, 50).map((c, i) => ({ ref: `M${i + 1}`, meetingId: String(c.meetingId || ''), title: String(c.title || '').slice(0, 200), date: String(c.date || '').slice(0, 20), text: String(c.text || '').slice(0, 30000) }));
       const ok = pub?.admitAsk(user, context.reduce((n, c) => n + c.text.length, question.length), priceOf(llm.model)); if (ok?.error) return fail(res, ok.status, ok.error);
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -631,9 +670,9 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       const ev = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
       try {
         ev({ refs: context.map(({ ref, meetingId, title, date }) => ({ ref, meetingId, title, date })) });
-        const answer = await llm.ask(question, context, (d) => ev({ delta: d }), ac.signal);
+        const answer = await llm.ask(question, context, (d) => ev({ delta: d }), ac.signal, today);
         const cited = citedRefs(answer, context);
-        ev({ done: true, cited: cited.map((r) => context.find((c) => c.ref === r)).map(({ ref, meetingId, title, date }) => ({ ref, meetingId, title, date })) });
+        ev({ done: true, cited: cited.map((r) => context.find((c) => c.ref === r)).map(({ ref, meetingId, title, date }) => ({ ref, meetingId, title, date, blocks: citedBlocks(answer, ref) })) });
       } catch (e) { if (!ac.signal.aborted) ev({ error: pub ? (e?.message === 'budget' ? 'budget' : safeError(e)) : String(e?.message || e).slice(0, 200) }); }
       finally { ok?.done(); }
       return res.end();
@@ -643,6 +682,8 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
 
   // control characters and the ones that reverse the reading direction: a title made of them could pass for another one
   const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+  /** The reader's own date when the page sends one ("this week" is theirs), otherwise the server's. */
+  const dayOf = (s) => { const d = /^\d{4}-\d{2}-\d{2}$/.test(s) && Math.abs(Date.parse(s) - Date.now()) < 3 * 86_400_000 ? new Date(`${s}T12:00:00`) : new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} (${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()]})`; };
   const meOf = (u) => ({ ...pubOf(u), ...(pub ? { invite: pub.invited(u) } : {}) });
   /** Checks a typed code; wrong ones are counted per address. → null when it is good (after use(code)), else {status, error} */
   function tryCode(typed, ip, use) {
