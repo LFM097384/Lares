@@ -132,7 +132,7 @@ async function route() {
 // ---------- 0. 落地页 ----------
 function screenLanding() {
   const via = (path) => ({ href: path, link: true });
-  view.replaceChildren(landing({ seal: sealArtefact, actions: { bring: via('/new'), sample: via('/sample') }, note: S.config?.public && needsCode() ? t('l.note') : null }));
+  view.replaceChildren(landing({ seal: sealArtefact, actions: { attend: S.config?.attend ? via('/new') : null, bring: via('/new'), sample: via('/sample') }, note: S.config?.public && needsCode() ? t('l.note') : null }));
   if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
 /** 公开模式:第一次导入会议或提问之前要一个邀请码。链接里可以带着(/new#code=…),读完就从地址栏拿掉。 */

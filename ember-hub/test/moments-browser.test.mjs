@@ -77,7 +77,7 @@ test('1. while Ember works: names under wax, headings, points, a correction, sea
     await s.peek({ what: 'gone', id: 'd2' }); await p.waitForFunction(() => document.querySelectorAll('#writing .block').length === 1);
     await s.peek({ what: 'point', id: 'd3', topic, kind: 'fact', text: 'The secret number is seven.' }); await p.waitForSelector('[data-pid=d3]');
     await s.peek({ what: 'point', id: 'd3', topic, kind: 'fact', text: '[sealed]' }); await s.peek({ what: 'sealed', id: 'd3', count: 1 }); await p.waitForSelector('[data-pid=d3] .wgap.pressed'); await p.waitForFunction(() => !/secret number/.test(document.querySelector('[data-pid=d3]').textContent));
-    assert.equal(await p.locator('#progress li.active').count(), 1); assert.match(await p.textContent('#wr-say'), /what was said/);
+    assert.equal(await p.locator('#progress li.active').count(), 1); assert.match(await p.textContent('#wr-say'), /against the transcript/);
     // ready: the same sheet, in the same place, without an empty page in between; and not kept waiting
     await p.evaluate(() => { window.__empty = 0; new MutationObserver(() => { if (!document.querySelector('.sheet')) window.__empty++; }).observe(document.getElementById('view'), { childList: true, subtree: true }); });
     const t0 = Date.now(); await s.end(); await p.waitForSelector('#review'); assert.ok(Date.now() - t0 < 2500, `the finished page came after ${Date.now() - t0} ms`);
@@ -97,7 +97,7 @@ test('2 and 3. the first screen of a copy, and reading it as each person before 
     const { p, errors } = await open(browser, h.base), id = await bring(p, h.base, { title: 'Library board' });
     // who does it, and what comes first: chosen by the organiser, undone like everything else
     assert.ok(await p.locator('[data-pick-owner]').count() >= 1, 'a task without a name offers to add one');
-    await own(p, 'roof quotes', 'Ada Brook'); await own(p, 'new offer', 'Bram Vos'); assert.match(await p.locator('.rblock', { hasText: 'new offer' }).textContent(), /For Bram Vos/);
+    await own(p, 'roof quotes', 'Ada Brook'); await own(p, 'new offer', 'Bram Vos'); assert.match(await p.locator('.rblock', { hasText: 'new offer' }).textContent(), /Owner: Bram Vos/);
     await p.locator('.rblock', { hasText: 'open on Sundays' }).first().locator('.src-btn').click(); await p.click('[data-act=top]'); assert.equal(await p.locator('#rv-front li').count(), 1);
     await p.click('[data-act=top]'); assert.equal(await p.locator('#rv-front li').count(), 0); await p.click('#undo'); assert.equal(await p.locator('#rv-front li').count(), 1);
     await p.locator('.rblock', { hasText: 'three thousand' }).first().locator('.src-btn').click(); await p.click('[data-act=sealBlock]');
@@ -142,7 +142,7 @@ test('4. starting: two doors, a file dropped anywhere, a title from the words, n
     assert.equal(await p.locator('.door').count(), 2); assert.equal(await p.isVisible('#title'), false, 'nothing is asked before it is needed');
     const drop = (name, text) => p.evaluate(([n, s]) => { const d = new DataTransfer(); d.items.add(new File([s], n, { type: 'text/plain' })); const on = document.querySelector('#foot'); on.dispatchEvent(new DragEvent('dragenter', { dataTransfer: d, bubbles: true, cancelable: true })); window.__veil = document.querySelector('.veil')?.hidden === false; on.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, [name, text]);
     await drop('transcript.txt', T); await p.waitForSelector('#speakers'); assert.equal(await p.evaluate(() => window.__veil), true);
-    const title = await p.inputValue('#title'); assert.match(title, /library|roof/i); assert.doesNotMatch(title, /Ada|Bram|Dana|Brook|Vos|Wolfe/); assert.match(await p.textContent('#title-hint'), /guess/i);
+    const title = await p.inputValue('#title'); assert.match(title, /library|roof/i); assert.doesNotMatch(title, /Ada|Bram|Dana|Brook|Vos|Wolfe/); assert.match(await p.textContent('#title-hint'), /Suggested/);
     await p.click('#again'); await p.waitForFunction(() => document.querySelector('#new-rest').hidden); assert.equal(await p.locator('.door:visible').count(), 2);
     // pasted anywhere on the page
     await p.evaluate((s) => { document.activeElement.blur(); const d = new DataTransfer(); d.setData('text/plain', s); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, T); await p.waitForSelector('#speakers');
@@ -172,7 +172,7 @@ test('6. the library shows what is still open, and Ask points to the very line',
     await own(p, 'roof quotes', 'Ada Brook'); await p.goto(`${h.base}/m/${id}/share`); await p.click('#publish'); await p.waitForSelector('[data-copy=link]');
     await p.goto(`${h.base}/library`); await p.waitForSelector('#plate[aria-busy=false] .task'); assert.equal(await p.textContent('#plate-n'), '1'); assert.match(await p.textContent('#plate'), /roof quotes.*by Monday/s); assert.match(await p.textContent('[data-counts]'), /decision|to-do/);
     await p.click('#plate .to-line'); await p.waitForSelector('#minutes .found'); assert.match(await p.textContent('.found'), /roof quotes/); assert.ok(await p.evaluate(() => { const r = document.querySelector('.found').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }));
-    await p.goto(`${h.base}/library`); await p.check('#plate .box'); await p.reload(); await p.waitForSelector('#plate[aria-busy=false]'); assert.match(await p.textContent('#plate'), /All done/);
+    await p.goto(`${h.base}/library`); await p.check('#plate .box'); await p.reload(); await p.waitForSelector('#plate[aria-busy=false]'); assert.match(await p.textContent('#plate'), /No open tasks/);
     await p.goto(`${h.base}/ask`); await p.waitForSelector('#ask-examples[aria-busy=false]'); const qs = await p.locator('#ask-examples .q').allTextContents(); assert.equal(qs.length, 3); assert.ok(qs.some((q) => q.includes('Library board')), qs.join(' | '));
     await p.fill('#question', 'What about the roof quotes?'); await p.click('#ask-send'); await p.waitForSelector('.src-line'); assert.match(await p.textContent('[data-answer] .sources'), /roof quotes/); assert.doesNotMatch(await p.textContent('[data-answer] .body'), /\[M\d|b\d+\]|YOUR TASK|RESPONSIBLE/);
     const line = await p.locator('.src-line', { hasText: 'roof quotes' }).first().getAttribute('data-line'); await p.locator('.src-line', { hasText: 'roof quotes' }).first().click(); await p.waitForSelector(`.found[data-block="${line}"]`);

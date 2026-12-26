@@ -540,7 +540,7 @@ textarea.rv-ta { min-height: 84px; font: 400 16px/1.6 var(--serif); field-sizing
 
 /* ---------- 归谁:本人那份是一枚方章,在场的人看到名字,外人看到火漆 ---------- */
 .margin { display: grid; gap: 4px; align-content: start; justify-items: start; padding-top: .28em; }
-.margin .note { padding-block: 0; }
+.margin .note { padding-block: 0; } .l-slot .margin { padding-top: 0; } .l-slot .own { font-size: 12.5px; line-height: 1.7; } .l-slot .chop { font-size: 12px; padding: 3px 5px; margin-top: 1px; }
 .chop { display: inline-block; font: 600 12.5px/1 var(--sans); letter-spacing: .02em; padding: 4px 6px 4px; background: var(--mine); color: var(--sheet); border-radius: 2px; white-space: nowrap; }
 .own { font: 400 13.5px/1.4 var(--sans); color: var(--muted); overflow-wrap: anywhere; }
 .own-lock { display: inline-flex; align-items: center; gap: 5px; } .own-lock .wax { width: 15px; height: 15px; }
@@ -640,6 +640,7 @@ textarea.rv-ta { min-height: 84px; font: 400 16px/1.6 var(--serif); field-sizing
 .start { max-width: 1040px; margin: 0 auto; } .st-h { margin: 18px 0 30px; } .st-h .lead { margin: 0; } .st-h h1 { font-size: 40px; }
 .doors { display: grid; grid-template-columns: 1fr 1fr; background: var(--sheet); border: 1px solid var(--line); } .doors.one { grid-template-columns: 1fr; }
 .door { padding: 34px 38px 38px; min-width: 0; display: flex; flex-direction: column; } .door + .door { border-left: 1px solid var(--line); }
+.door.attend { grid-column: 1 / -1; border-bottom: 1px solid var(--line); } .door.attend + .door { border-left: 0; } .doors.brought .attend { display: none; }
 .door-h { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; } .door h2 { font-size: 28px; margin: 0; } .door-p { font: 400 16.5px/1.6 var(--serif); color: var(--muted); margin: 8px 0 24px; text-wrap: pretty; min-height: 3.2em; }
 .ways { display: grid; gap: 10px; } .way { display: grid; gap: 2px; text-align: left; padding: 17px 20px; border: 1px solid var(--line-2); border-radius: 3px; background: none; cursor: pointer; min-height: 84px; align-content: center; } .way b { font: 500 20px/1.35 var(--serif); } .way small { font-size: 13.5px; color: var(--muted); } .way:hover:not(:disabled) { border-color: var(--ember); box-shadow: inset 0 0 0 1px var(--ember); } .way:disabled { opacity: .5; cursor: default; }
 .door-go { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 14px; } .bring textarea { flex: 1; min-height: 110px; background: var(--bg); }

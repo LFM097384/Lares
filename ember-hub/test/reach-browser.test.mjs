@@ -153,7 +153,7 @@ test('import: a Teams .docx, a numbered 飞书妙记 file with names filled in, 
 
     // nobody named: never written up as one person's words
     await p.fill('#transcript', '预算批下来了。\n下周一开始动工。\n大家回去准备一下材料。'); await p.waitForSelector('#im-read');
-    assert.match(await p.textContent('#detect'), /没有认出谁在说话/); await shot(p, 'import-one-voice');
+    assert.match(await p.textContent('#detect'), /没有识别出说话人/); await shot(p, 'import-one-voice');
     await p.fill('#title', '周会'); await p.click('#process'); assert.match(await p.textContent('#new-rest'), /先弄清楚是谁在说话/); assert.equal(posts.length, 0);
 
     await put('产品周会.txt', readFileSync(new URL('./fixtures/lark-gbk.txt', import.meta.url)));

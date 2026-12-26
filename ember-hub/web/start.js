@@ -32,12 +32,17 @@ export async function screenNew({ go }) {
   const setTitle = (s, guessed = false) => { if (touched) return; title.value = s; hint.textContent = t(guessed && s ? 'st.guessed' : 'new.titleHint'); };
   const imp = importer({ box: detect, onchange: () => whoIsMe() });
 
-  // ---------- the two doors ----------
-  const rec = recordDoor({ go, onpick: (mode) => { page.replaceChildren(recordStep(mode, { go, back: () => { page.replaceChildren(...first); rise(doors); first[0].querySelector('h1')?.focus?.(); } })); rise(page.firstChild); scrollTo(0, 0); page.querySelector('#rec-start')?.focus({ preventScroll: true }); } });
+  // ---------- the doors ----------
+  // First, when the hub offers it (/api/config `attend`): Ember joins the meeting. web/attend.js exports
+  //   attendDoor({ go, step }) → an element for the first door, or null.   step(el) puts el in place of this page's content, step(null) brings the doors back.
+  const step = (el) => { page.replaceChildren(...(el ? [el] : first)); rise(page.firstChild); scrollTo(0, 0); };
+  const attend = S.config?.attend ? await import('./attend.js').then((m) => m.attendDoor({ go, step }), (e) => { console.warn(e); return null; }) : null;
+  const rec = recordDoor({ go, onpick: (mode) => { step(recordStep(mode, { go, back: () => step(null) })); page.querySelector('#rec-start')?.focus({ preventScroll: true }); } });
   const pickBtn = h('button', { class: `btn lg ${rec ? '' : 'primary'}`, type: 'button', id: 'pick', onclick: () => fileIn.click() }, t('new.pick'));
   const again = h('button', { class: 'link small quiet', type: 'button', id: 'again', hidden: true, onclick: () => { ta.value = ''; fname.hidden = true; preview(); ta.focus(); } }, t('st.other'));
   const bring = h('section', { class: 'door bring', id: 'drop', 'aria-labelledby': 'st-bring' }, h('div', { class: 'door-h' }, h('h2', { id: 'st-bring' }, t('st.bring')), again), h('p', { class: 'door-p' }, t('st.bringNote')), fname, h('div', { class: 'door-go' }, pickBtn, h('span', { class: 'small muted' }, t('st.drop'))), ta);
-  const doors = h('div', { class: `doors${rec ? '' : ' one'}` }, rec, bring);
+  attend?.classList.add('door', 'attend');
+  const doors = h('div', { class: `doors${rec ? '' : ' one'}` }, attend, rec, bring);
   function brought(on) {
     if (doors.classList.contains('brought') === on) return;
     doors.classList.toggle('brought', on); again.hidden = !on; bring.querySelector('h2').textContent = t(on ? 'st.got' : 'st.bring'); if (on) rise(rest);

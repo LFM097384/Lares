@@ -14,8 +14,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ids = Object.fromEntries(await Promise.all(['participant', 'speaker', 'organiser', 'signer'].map(async (k) => [k, await generateIdentity({ name: `sample-${k}` })])));
 
 for (const [lang, m] of Object.entries(MEETING)) {
-  const items = m.topics.flatMap(([topic, blocks]) => blocks.map(([kind, by, src]) => {
-    const it = { topic, kind, text: src, provenance: by, sensitive: [], names: [] };
+  const items = m.topics.flatMap(([topic, blocks]) => blocks.map(([kind, by, src, owner]) => {
+    const it = { topic, kind, text: src, provenance: by, sensitive: [], names: [], owners: owner ? [{ label: owner[0], name: owner[1] }] : [] };
     it.text = it.text.replace(/\[\[(.+?)\]\]/g, (_, x) => { it.sensitive.push({ placeholderText: `<S${it.sensitive.length}>`, plaintext: x }); return `<S${it.sensitive.length - 1}>`; })
       .replace(/\{\{(.+?)\}\}/g, (_, x) => { it.names.push({ token: `<N${it.names.length}>`, realName: x }); return `<N${it.names.length - 1}>`; });
     return it;

@@ -1,55 +1,48 @@
 // Ember Hub · 落地页示例会议的原稿(完全虚构)。【公开样例,不含任何真实信息】
 // build-sample.mjs 用产品同一套策略(chatham-plus)和同一个 sealArtefact 把它封成真正的封存文件。
-//   by: 谁说的(speaker = 切换器里的「发言人」;p2/p3 = 其他人)
+//   [种类, by, 正文, 负责人?]  by: 谁说的(speaker = 切换器里的「发言人」;p2/p3 = 其他人);负责人:[谁, 名字]
 //   {{名字}} → 名字,封给在场的人;[[片段]] → 会内敏感内容,封给在场的人
+// 写法照普通的部门周会纪要:直接写事情,不卖关子。
 export const MEETING = {
   en: {
-    meta: { meetingId: 'sample-en', title: 'Flood memory project: group meeting', date: '2026-12-03', sample: true },
+    meta: { meetingId: 'sample-en', title: 'Product team weekly', date: '2026-12-21', sample: true },
     topics: [
-      ['Second round of interviews', [
-        ['fact', ['p2'], 'Fieldwork closed on Friday with 212 of last year’s 340 households. The figure we were waiting for is in: [[38% now tell that night differently]]'],
-        ['idea', ['speaker'], 'The first questionnaire was careless, and the group has been polite about it for a year.'],
-        ['decision', ['p2', 'p3', 'speaker'], 'Drop question 7. New wording goes round by 12 January, written by {{Lin Qiao}}'],
+      ['New release', [
+        ['decision', ['p2', 'p3'], 'The new version goes live on 15 January, to 10% of users first.'],
+        ['todo', ['p2'], 'Fix the three payment page bugs by 8 January.', ['p2', 'Hannah Price']],
+        ['idea', ['speaker'], 'The schedule is too tight; launch a week later.'],
+        ['fact', ['p3'], 'After the last release the refund rate rose to [[4.7%]]; it is normally around 2%.'],
       ]],
-      ['Paying the people we interview', [
-        ['idea', ['p3'], 'Pay everyone a flat fee. They gave up an evening, and a thank-you card does not cover that.'],
-        ['idea', ['speaker'], 'Do not pay. Money changes what people choose to remember, and reviewers will say so.'],
-        ['fact', ['p2'], 'No agreement. Both positions go to the ethics board as they stand.'],
+      ['Customer renewals', [
+        ['fact', ['p3'], 'One large customer has not confirmed its renewal: [[Northline Logistics, a £130,000 contract]].'],
+        ['idea', ['speaker'], 'The customer is unhappy mainly because we reported the last outage too late.'],
+        ['todo', ['p2'], 'Arrange a meeting with the customer by this Friday.', ['speaker', 'Daniel Reyes']],
       ]],
-      ['Who is around this winter', [
-        ['fact', ['p3'], 'Interviews in the north stop for six weeks from February. The reason stays in this room: [[one of us is having surgery]]'],
-        ['todo', ['p2'], 'Find cover for those six weeks. First person to ask: {{Tom Adeyemi}}'],
-        ['fact', ['p2'], 'There is money for one more assistant, though less than the report says: [[€9,400 left, not €14,000]]'],
-      ]],
-      ['The paper', [
-        ['decision', ['p2', 'p3'], 'Submit in March, without the audio archive.'],
-        ['idea', ['p3'], 'If reviewers ask for the recordings, the answer is no. People were promised that.'],
-        ['todo', ['speaker'], 'Draft the methods section by 20 January, including what went wrong in round one.'],
+      ['Staffing', [
+        ['fact', ['p2'], 'The test team is one person short in January: [[a colleague is having surgery and will be away for three weeks]].'],
+        ['decision', ['p2', 'p3'], 'Hire outside testers for two weeks, with a budget of up to £3,500.'],
+        ['fact', ['p2'], 'Next year’s headcount is not settled: [[the current plan is one person fewer in the test team]].'],
       ]],
     ],
   },
   zh: {
-    meta: { meetingId: 'sample-zh', title: '洪水记忆课题组 · 组会', date: '2026-12-03', sample: true },
+    meta: { meetingId: 'sample-zh', title: '产品部周会', date: '2026-12-21', sample: true },
     topics: [
-      ['第二轮访谈', [
-        ['fact', ['p2'], '上周五收工，去年的 340 户里访到了 212 户。大家等的那个数出来了：[[38% 的人讲法变了]]'],
-        ['idea', ['speaker'], '第一轮问卷做得很草率，组里客气了一年，没人明说。'],
-        ['decision', ['p2', 'p3', 'speaker'], '第 7 题删掉。新的问法 1 月 12 日前发给大家看，执笔人：{{林乔}}'],
+      ['新版上线', [
+        ['decision', ['p2', 'p3'], '新版 1 月 15 日上线，先开放给 10% 的用户。'],
+        ['todo', ['p2'], '支付页的三个问题在 1 月 8 日前修完。', ['p2', '陈雨']],
+        ['idea', ['speaker'], '时间太紧，建议推迟一周。'],
+        ['fact', ['p3'], '上次发版后退款率升到 [[4.7%]]，平时在 2% 左右。'],
       ]],
-      ['要不要给受访者报酬', [
-        ['idea', ['p3'], '每户给一笔固定的钱。人家搭进去一个晚上，一张感谢卡说不过去。'],
-        ['idea', ['speaker'], '不该给。给了钱，人会挑着记，审稿人也一定会问。'],
-        ['fact', ['p2'], '没谈拢。两种意见原样交给伦理委员会。'],
+      ['客户续约', [
+        ['fact', ['p3'], '有一家大客户还没确定续约：[[启明物流，合同额 120 万元]]。'],
+        ['idea', ['speaker'], '上次故障通知客户太晚，这是对方不满的主要原因。'],
+        ['todo', ['p2'], '本周五前约客户见面。', ['speaker', '周楠']],
       ]],
-      ['这个冬天谁在', [
-        ['fact', ['p3'], '北边的访谈从二月起停六周。原因只在屋里说：[[有位同事要做手术]]'],
-        ['todo', ['p2'], '找人顶这六周，先去问：{{周以宁}}'],
-        ['fact', ['p2'], '还请得起一位助理，不过钱没有报告上写的那么多：[[只剩 7.2 万，不是 11 万]]'],
-      ]],
-      ['论文', [
-        ['decision', ['p2', 'p3'], '三月投稿，不附录音档案。'],
-        ['idea', ['p3'], '审稿人要是来要录音，就说不行。当初答应过人家的。'],
-        ['todo', ['speaker'], '1 月 20 日前写出方法部分，第一轮哪里出了问题也要写进去。'],
+      ['人手', [
+        ['fact', ['p2'], '测试组一月会少一个人，[[有同事要做手术，请假三周]]。'],
+        ['decision', ['p2', 'p3'], '测试外包两周，预算不超过 3 万元。'],
+        ['fact', ['p2'], '明年的招聘名额还没定，[[目前的方案是测试组减一人]]。'],
       ]],
     ],
   },

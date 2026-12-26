@@ -72,7 +72,7 @@ test('browser: no null text, first-run demo meeting, Retry, localized Room-only,
     assert.ok(roomOnly, 'the demo meeting has a Room-only topic');
     assert.match(zhText, /会内事项/);
     await p.click('#seal-info');
-    assert.match(await p.textContent('#seal-detail'), /其余封条属于别人/);
+    assert.match(await p.textContent('#seal-detail'), /其余的属于别人/);
     await p.click('[data-viewas="outsider"]'); await p.waitForSelector('#outsider-note');
     assert.doesNotMatch(await p.textContent('#minutes'), /Room-only/);
     await toggleLang();
@@ -114,7 +114,7 @@ test('landing sample: committed artefacts are sealed for real and open to four d
   for (const lang of ['zh', 'en']) {
     const raw = readFileSync(path.join(SAMPLE, `minutes.${lang}.ember.json`), 'utf8');
     const secrets = secretsOf(lang);
-    assert.ok(secrets.length >= 5);
+    assert.ok(secrets.length >= 4);
     for (const s of secrets) assert.ok(!raw.includes(s), `plaintext in the sealed file: ${s}`);
     const v = Object.fromEntries(await Promise.all(VIEWERS.map(async (k) => [k, await openAs(lang, k)])));
     assert.ok(v.outsider.blocks.length >= 10 && v.outsider.blocks.length <= 14);
@@ -122,8 +122,8 @@ test('landing sample: committed artefacts are sealed for real and open to four d
     const text = (x) => x.blocks.map((b) => b.text).join('\n');
     for (const k of VIEWERS.slice(1)) for (const s of secrets) assert.ok(text(v[k]).includes(s), `${lang}/${k} opens "${s}"`);
     assert.deepEqual([v.participant.attributions.length, v.participant.counts.length], [0, 0]);
-    assert.ok(v.speaker.attributions.length >= 3); assert.equal(v.speaker.counts.length, 0);
-    assert.equal(v.organiser.attributions.length, 0); assert.equal(v.organiser.counts.length, MEETING[lang].topics.length);
+    assert.ok(v.speaker.attributions.length >= 2); assert.equal(v.speaker.counts.length, 0);
+    assert.equal(v.organiser.attributions.length, 0); assert.deepEqual([v.speaker.mine.length, v.participant.mine.length, v.participant.owners.length, v.outsider.owners.length, v.outsider.lockedOwners.length], [1, 0, 2, 0, 2]); assert.equal(v.organiser.counts.length, MEETING[lang].topics.length);
   }
   assert.match(KEYS.WARNING, /PUBLIC THROWAWAY SAMPLE KEYS/);
 });

@@ -50,11 +50,11 @@ export function peopleTabs(list, current, onpick) {
 /** One person's copy on the sheet. `paper` keeps its place; what differs glides, breaks open or is covered with wax. */
 export function readingOf({ R, r, head, first, state = '' }) { // state: '' | 'ra.unsent' | 'ra.changed'
   const v = R.view, n = v.opened.length;
-  const why = r.out ? 'ra.isOut' : v.mine.length ? 'ra.isMine' : v.attributions.length ? 'ra.isSpoke' : 'ra.isThere';
+  const why = r.out ? 'ra.isOut' : r.me ? 'ra.isMe' : v.mine.length ? 'ra.isMine' : v.attributions.length ? 'ra.isSpoke' : 'ra.isThere';
   const page = renderMinutes(v, { outsider: !!r.out, animate: !first && !r.out });
   if (r.out && !first && !calm()) page.classList.add('closing');
   return h('article', { class: 'sheet ra-sheet', 'data-reader': r.key }, head, h('div', { class: 'sheet-body' },
-    h('div', { class: 'ra-note' }, h('p', { class: 'who-line', id: 'who-note', 'data-role': r.out ? 'outsider' : 'person' }, t(why, { x: r.me ? t('ra.youAre') : r.name })), h('p', { class: 'small muted', id: 'ra-count' }, t(n ? 'ra.count' : 'ra.count0', { n: R.total, o: n, ms: R.ms }), state ? ` ${t(state)}` : '')),
+    h('div', { class: 'ra-note' }, h('p', { class: 'who-line', id: 'who-note', 'data-role': r.out ? 'outsider' : 'person' }, t(why, { x: r.name })), h('p', { class: 'small muted', id: 'ra-count' }, t(n ? 'ra.count' : 'ra.count0', { n: R.total, o: n, ms: R.ms }), state ? ` ${t(state)}` : '')),
     front(v, { outsider: !!r.out, live: false }), h('div', { class: 'legend' }, legend(v)), page));
 }
 const KEYS = '.topic-h, #minutes .block, .fr-h, .fr-list li, .fr-rest, .legend, .ra-note';

@@ -21,7 +21,7 @@ Open each in its own private window. `/demo/ana` works only while demo mode is o
 
 ## 2. Walk through it
 
-1. **Ana.** Open the meeting, then *Change the text*. This is the review: select a point to see the lines it came from, drag over a few words and choose *Seal the selection*, undo it. Switch to *What outsiders will read*.
+1. **Ana.** Open the meeting, then *Change the text*. This is the review: select a point to see the lines it came from, drag over a few words and choose *Seal the selection*, undo it. Switch to *Preview by person* and go through the names: the preview is sealed in the browser and opened with that person’s key.
 2. **Everyone’s links.** Copy a message for one person. Remove someone, publish again, and reload that person’s page: only the public part is left.
 3. **Tomas.** His link opens without an account, and the key disappears from the address bar. Choose *Keep it in this browser*, then *Ask about this meeting*: “What did I say about the budget?”
 4. **The public link.** Search the page: none of the speakers’ names is there.

@@ -85,7 +85,7 @@ test('links flow in the browser: review, publish, three people and an outsider, 
     // ---------- 过目 ----------
     assert.deepEqual((await reviewText(org)).sort(), [LIB, ROOF, ROOM, `A participant will be away next week {because of their mother's surgery}.`, INVOICE, COFFEE, PARTY].sort());
     assert.match(await org.textContent('#rv-warn'), /about one in 37/);
-    assert.match(await org.textContent('#rv-warn'), /point without one can be wrong too/);
+    assert.match(await org.textContent('#rv-warn'), /points without a hint can also be wrong/);
     assert.doesNotMatch(await org.textContent('#view'), /\b(?:0|no) (?:problems|issues)|all good|verified|looks correct/i);
     // 原话:点开就有;键盘也走得到
     await openRow(org, 'reading group');
