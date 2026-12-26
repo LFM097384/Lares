@@ -1,5 +1,6 @@
-// ember-meet · one web meeting for Ember Hub: joins as a visible guest and tells what happens there. The counterpart for Jitsi is jitsiroom.mjs;
-// both have the same shape, so the Hub does not know which platform it is in.
+// ember-meet · a Teams meeting for Ember Hub: joins in the browser as a visible guest and tells what happens there. Only Teams is entered this way:
+// Zoom refuses automated guests, and the terms of 腾讯会议, 飞书 and 钉钉 forbid them. Jitsi has jitsiroom.mjs, 飞书 its official bot (larkroom.mjs);
+// all have the same shape, so the Hub does not know which platform it is in.
 //   join() → resolves inside the meeting, rejects with { code }       leave()       say(text) → true when it went out
 //   quiet(on)   on: captions are thrown away unread; off: only what is said from then on counts
 //   events: state(s) · presence([names]) · said({name, text}) · chat({name, text}) · audio(Int16Array 16 kHz) · speaking([names]) · gone(why)
@@ -7,38 +8,18 @@
 import { EventEmitter } from 'node:events';
 import { openPage, listenToTab } from './browser.mjs';
 import { adapterByName } from './adapters/index.mjs';
-import { webAdapter, TENCENT, LARK, DINGTALK, ZOOM, MEET } from './adapters/web.mjs';
-import { AdapterError, sleep, waitVisible, firstVisible } from './adapters/util.mjs';
+import { AdapterError, sleep, firstVisible } from './adapters/util.mjs';
 import { CaptionTracker, normalizeName } from './captions.mjs';
 import { ChatTracker } from './chat.mjs';
 import { createDumper } from './dump.mjs';
 
-const WEB = { tencent: webAdapter(TENCENT), lark: webAdapter(LARK), dingtalk: webAdapter(DINGTALK), zoom: webAdapter(ZOOM), 'google-meet': webAdapter(MEET) };
-export const adapterFor = (platform) => WEB[platform] ?? (platform === 'teams' ? adapterByName('teams') : null);
+export const adapterFor = (platform) => (platform === 'teams' ? adapterByName('teams') : null);
 const LATE = 3000; // captions trail the speech: this long after "go on" they can still hold words from the pause
 
-/**
- * 腾讯会议: the invitation page offers the browser only for some meetings. When it does not, that is the answer.
- * `voov` (the live test only): also ask VooV's own page for joining by number, whose server decides whether guests may come in.
- */
-async function tencentAddress(page, m, { voov, log }) {
-  const own = /(?:^|\.)voovmeeting\.com$/.test(new URL(m.link || 'https://meeting.tencent.com').hostname);
-  let code = m.code;
-  if (m.link) {
-    await page.goto(m.link, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch((e) => { throw new AdapterError('unreachable', e.message.split('\n')[0]); });
-    if (await waitVisible(page, TENCENT.launcher, 12_000)) { log('tencent: the invitation page offers the browser'); return page.url(); }
-    code ??= (await page.evaluate(() => /(\d{3}[ -]\d{3}[ -]\d{3,5})/.exec(document.body?.innerText || '')?.[1] || null).catch(() => null))?.replace(/\D/g, '') || null;
-    if (/会议不存在|不存在或已|does not exist/i.test(await page.evaluate(() => document.body?.innerText || '').catch(() => ''))) throw new AdapterError('not_found', 'no such meeting');
-    log(`tencent: no way in from the browser on the invitation page (number ${code ? 'known' : 'unknown'})`);
-  }
-  if (!(own || voov) || !code) throw new AdapterError('no_web', 'this meeting cannot be joined from a browser');
-  return `https://voovmeeting.com/r/${code}`;
-}
-
-export function createWebRoom({ meeting, name, lang = 'zh', log = () => {}, dumpDir = null, page = null, adapter = adapterFor(meeting.platform), pollMs = 700, tracker = {}, joinOpts = {}, voov = false, sound = true, late = LATE }) {
+export function createWebRoom({ meeting, name, lang = 'zh', log = () => {}, dumpDir = null, page = null, adapter = adapterFor(meeting.platform), pollMs = 700, tracker = {}, joinOpts = {}, sound = true, late = LATE }) {
   if (!adapter) throw new AdapterError('unsupported', `no way into ${meeting.platform}`);
   const room = new EventEmitter(), facts = room.facts = { chat: false, captions: false, audio: false, people: false };
-  const ct = new CaptionTracker({ ignoreSpeakers: [name], ...tracker, onFinal: (u) => room.emit('said', { name: u.speaker, text: u.text }) }), chats = new ChatTracker({ selfName: name });
+  const ct = new CaptionTracker({ ignoreSpeakers: [name], ...tracker, onFinal: (u) => room.emit('said', { name: u.speaker, text: u.text, at: u.began }) }), chats = new ChatTracker({ selfName: name });
   let session = null, timer = null, busy = false, over = false, muted = false, mutedUntil = 0, n = 0, unknown = 0, line = Promise.resolve(), abandoned = false;
   const dumper = dumpDir ? createDumper({ dir: dumpDir, getPage: () => session?.page ?? null, captionWrapper: adapter.selectors?.CAPTION?.wrapper ?? null, log }) : null;
   const self = normalizeName(name).toLowerCase(), people = (l) => [...new Set(l.map((x) => normalizeName(x).replace(/\s*[（(](?:我|me|you|你|您|主持人|host|联席主持人|co-?host)[^)）]*[)）]\s*$/i, '')).filter((x) => x && x.toLowerCase() !== self))];
@@ -73,8 +54,7 @@ export function createWebRoom({ meeting, name, lang = 'zh', log = () => {}, dump
       session.page.on('close', () => finish('closed'));
       dumper?.start();
       try {
-        const url = meeting.platform === 'tencent' && !page ? await tencentAddress(session.page, meeting, { voov, log }) : meeting.link;
-        await adapter.join(session.page, { url, displayName: name, password: meeting.password, code: meeting.code, log, onState: (s) => room.emit('state', s), cancelled: () => abandoned, ...joinOpts });
+        await adapter.join(session.page, { url: meeting.link, displayName: name, password: meeting.password, code: meeting.code, log, onState: (s) => room.emit('state', s), cancelled: () => abandoned, ...joinOpts });
         if (abandoned) throw new AdapterError('cancelled', 'cancelled');
       } catch (e) {
         await dumper?.failure(`join-${e.code || 'error'}`); over = true; clearInterval(timer); await dumper?.stop(); await session.close();

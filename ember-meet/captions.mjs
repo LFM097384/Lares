@@ -63,13 +63,14 @@ export class CaptionTracker {
       const text = normText(e.text);
       let cur = this.entries.get(key);
       if (!cur) {
-        cur = this._adopt(speaker, text) ?? { speaker, text, changedAt: now, emittedText: null };
+        cur = this._adopt(speaker, text) ?? { speaker, text, changedAt: now, began: now, emittedText: null };
         if (cur.text !== text) { cur.text = text; cur.changedAt = now; }
         if (speaker) cur.speaker = speaker;
         this.entries.set(key, cur);
         continue;
       }
       if (cur.text !== text || (speaker && cur.speaker !== speaker)) {
+        if (cur.emittedText === cur.text) cur.began = now; // more words after a sentence that was already passed on
         cur.text = text;
         if (speaker) cur.speaker = speaker;
         cur.changedAt = now;
@@ -138,7 +139,7 @@ export class CaptionTracker {
     if (this.recent.includes(rk)) { this.stats.dupes++; return; }
     this.recent.push(rk);
     if (this.recent.length > this.o.recent) this.recent.shift();
-    const u = { speaker: cur.speaker, text, key, at: now, reason };
+    const u = { speaker: cur.speaker, text, key, at: now, began: cur.began ?? now, reason };
     this.stats.emitted++;
     out.push(u);
     try { this.onFinal(u); } catch { /* 消费方出错不影响状态机 */ }

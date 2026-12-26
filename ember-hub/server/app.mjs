@@ -14,6 +14,7 @@ import { citedRefs, citedBlocks } from './llm.mjs';
 import * as seal from './seal-adapter.mjs';
 import { Recordings, recordingRoutes } from './record/recordings.mjs';
 import { makeEngine } from './record/engine.mjs';
+import { openAttend, attendRoutes } from './attend/index.mjs';
 import { HEADERS, routeOf, priceOf } from './public.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -64,7 +65,7 @@ const validPub = (p) => p && typeof p.id === 'string' && /^[\w-]{4,128}$/.test(p
 const pubOf = (u) => u && { id: u.id, name: u.name, encPub: u.encPub, sigPub: u.sigPub };
 
 // slowMs:每步之间人为停顿(只给测试截进度图用)
-export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0, defaultFlow = 'links', pub = null, plainDir, engine = null, keys = null } = {}) { // keys: makeKeyStore() (llm.mjs), only on the user's own computer; // pub:公开模式(server/public.mjs);本地是 null
+export async function createHub({ dataDir, llm, demo = false, log = () => {}, slowMs = 0, defaultFlow = 'links', pub = null, plainDir, engine = null, keys = null, attendOpts = {} } = {}) { // keys: makeKeyStore() (llm.mjs), only on the user's own computer; // pub:公开模式(server/public.mjs);本地是 null
   const store = new Store(dataDir, { plainDir });
   if (pub) { keys = null; pub.attach(store); demo = false; defaultFlow = 'links'; }
   else engine ||= makeEngine({ dir: process.env.EMBER_HUB_SPEECH || path.join(dataDir, 'speech'), log }); // recording: only on the user's own computer
@@ -210,7 +211,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
 
   /** t = what the transcript file holds: {lines, organiserLabel, present?, text? (minutes)} */
   async function processMeeting(m, t, job = null) {
-    const { lines, organiserLabel = null, present = null } = t;
+    const { lines, organiserLabel = null, present = null, attended = null } = t;
     // forward only: calls of one step overlap with the next one, and going back would look like a fault
     const reach = (name) => {
       const i = m.steps.findIndex((s) => s.name === name), now = m.steps.findIndex((s) => s.state === 'active');
@@ -234,7 +235,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
       await pause();
       reach('seal'); await pause();
       const found = await looking;
-      const source = { ...out.source, ...(present ? { present } : {}), ...(found?.cuts.length ? { splits: { cuts: found.cuts, mentions: found.mentions } } : {}), meta: { ...(out.source.meta || {}), meetingId: m.id, title: m.title, date: m.date } };
+      const source = { ...out.source, ...(present ? { present } : {}), ...(attended ? { attended, between: t.between } : {}), ...(found?.cuts.length ? { splits: { cuts: found.cuts, mentions: found.mentions } } : {}), meta: { ...(out.source.meta || {}), meetingId: m.id, title: m.title, date: m.date } };
       if (isLinks(m)) {
         // order matters for a crash: encrypted draft, then the status, then the plaintext goes
         await saveDraft(m, { v: 1, source, decisions: [], recipients: [] });
@@ -302,6 +303,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   // recording: audio and everything about it lives in <data>/recordings/<id>/ until the names are confirmed
   const recs = pub ? null : new Recordings({ dir: path.join(dataDir, 'recordings'), engine, log });
   if (recs) engine.onReady = () => recs.wake();
+  const attend = pub ? null : await openAttend({ dir: path.join(dataDir, 'attend'), engine, llm: () => llm.gate, log, start: (ownerId, b) => createMeeting(store.users[ownerId], b, ''), ...attendOpts }); // Ember joins a meeting by its link
 
   /** Every file of a meeting, its public link, and the traces of that link on other people's shelves. */
   function erase(m) {
@@ -446,8 +448,10 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     const me = parsed.speakers.includes(b.myLabel) ? b.myLabel : null, links = base.flow === 'links';
     const m = record(user, base, { format: parsed.format, ...(links ? { speakerCount: parsed.speakers.length } : { speakers: parsed.speakers.map((label) => ({ label, token: tok(), claimedBy: label === me ? user.id : null })) }), ...(links && b.split !== 'one' ? { splitAsk: true } : {}) });
     const present = namesOf(b.audience?.[0]?.present || b.parts?.[0]?.present);
-    return launch(user, [[m, { lines, organiserLabel: me, ...(present ? { present } : {}) }]], raw, origin);
+    return launch(user, [[m, { lines, organiserLabel: me, ...(present ? { present } : {}), ...attendedOf(b.audience?.[0]) }]], raw, origin);
   }
+  /** Who was there from when to when, for the organiser choosing who gets the minutes. Only in the encrypted draft, like `present`. */
+  const attendedOf = (a) => (Array.isArray(a?.attended) ? { attended: a.attended.slice(0, 300), between: a.between } : {});
   const namesOf = (l) => (Array.isArray(l) ? [...new Set(l.map((n) => String(n ?? '').replace(UNSEEN, '').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 300) : null);
   /** The meetings in a transcript, by a participant list or by the organiser's cuts; null = one. Throws bad_cut / bad_audience. */
   function partsFor(lines, b) {
@@ -470,7 +474,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     return parts.map((p, i) => {
       const g = given[i] || {}, tag = p.level > 0 ? (zh ? `（小范围${small > 1 ? ++k : ''}）` : ` (smaller group${small > 1 ? ` ${++k}` : ''})`) : '';
       const title = cleanTitle(g.title) || `${base.title.slice(0, 120 - tag.length)}${tag}`, mine = [g.myLabel, b.myLabel].find((l) => p.speakers.includes(l)) || null, present = p.present || namesOf(g.present);
-      return [record(user, { ...base, flow: 'links', title }, { format, speakerCount: p.speakers.length, pair: { group, part: i + 1, of: parts.length, level: p.level } }), { lines: p.lines, organiserLabel: mine, ...(present ? { present } : {}) }];
+      return [record(user, { ...base, flow: 'links', title }, { format, speakerCount: p.speakers.length, pair: { group, part: i + 1, of: parts.length, level: p.level } }), { lines: p.lines, organiserLabel: mine, ...(present ? { present } : {}), ...attendedOf(b.audience?.[i]) }];
     });
   }
   /** Save the records with their text and start. The answer is the first meeting; `parts` lists all of them. */
@@ -495,7 +499,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     const origin = pub ? pub.origin : `http://${req.headers.host || 'localhost'}`;
     let mm;
 
-    if (p === '/api/config' && method === 'GET') return send(res, 200, { demo, llm: llm.mode, ...(pub ? {} : { key: keys?.missing ? 'missing' : 'ok' }), ember: seal.publicIdentity(ember), ...(pub ? { public: pub.config(), recording: false } : {}) });
+    if (p === '/api/config' && method === 'GET') return send(res, 200, { demo, llm: llm.mode, ...(pub ? {} : { key: keys?.missing ? 'missing' : 'ok' }), ember: seal.publicIdentity(ember), ...(attend ? { attend: true } : {}), ...(pub ? { public: pub.config(), recording: false } : {}) });
     if (pub) {
       // not offered here: the old seat flow keeps speaker names in the clear, demo logins hand out private keys, and recording
       // promises that audio stays on the user's own computer, which this server is not
@@ -596,6 +600,7 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
     if (engine && p === '/api/speech' && method === 'GET') return send(res, 200, engine.status()); // shown before the first key is made
     if (!user) return fail(res, 401, 'login_required');
     if (p === '/api/me' && method === 'GET') return send(res, 200, { user: meOf(user) });
+    if (attend && /^\/api\/attend(?:\/|$)/.test(p)) return attendRoutes({ attend, req, res, url, user, send, body });
     if (recs && (p === '/api/speech' || p.startsWith('/api/recordings'))) return recordingRoutes({ recs, engine, req, res, url, user, send, body, start: (b) => createMeeting(user, b, origin), look: (text, lang) => lookForSplits(user, text, lang) });
     if (pub && method === 'POST' && ['/api/parse', '/api/splits', '/api/meetings', '/api/meetings/sample', '/api/ask'].includes(p)) {
       if (!pub.invited(user)) return fail(res, 403, pub.codeOf(user) ? 'code_revoked' : 'code_required');
@@ -849,5 +854,5 @@ export async function createHub({ dataDir, llm, demo = false, log = () => {}, sl
   });
 
   const listen = (port = 4180, host = '127.0.0.1') => new Promise((r, no) => { server.once('error', no); server.listen(...(typeof port === 'string' ? [port] : [port, host]), () => r(server.address().port ?? port)); }); // a string is a unix socket
-  return { server, store, ember, reseal, pub, sweep, listen, recs, engine, close: async () => { clearInterval(sweeper); engine?.close(); await recs?.close(); return new Promise((r) => { for (const set of listeners.values()) for (const s of set) s.end(); server.closeAllConnections?.(); server.close(() => r()); }); } };
+  return { server, store, ember, reseal, pub, sweep, listen, recs, engine, close: async () => { clearInterval(sweeper); await attend?.close(); engine?.close(); await recs?.close(); return new Promise((r) => { for (const set of listeners.values()) for (const s of set) s.end(); server.closeAllConnections?.(); server.close(() => r()); }); } };
 }

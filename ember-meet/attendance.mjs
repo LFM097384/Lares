@@ -14,6 +14,7 @@ export class Attendance {
     for (const n of now) this.enter(n, t);
     for (const p of this.people.values()) if (!now.has(p.name) && this.#open(p) && ++p.out >= this.misses) { this.leave(p.name, p.last); p.out = 0; }
   }
+  rename(from, to) { const p = this.people.get(from); if (!p || from === to) return; const q = this.people.get(to); this.people.delete(from); if (q) q.in = [...q.in, ...p.in].sort((a, b) => a[0] - b[0]); else { p.name = to; this.people.set(to, p); } }
   close(t) { for (const p of this.people.values()) this.leave(p.name, t); }
   present() { return [...this.people.values()].filter((p) => this.#open(p)).map((p) => p.name); }
   /** Seconds somebody was there between two moments. */
