@@ -711,3 +711,4 @@ textarea.rv-ta { min-height: 84px; font: 400 16px/1.6 var(--serif); field-sizing
 .sh-group { margin: 26px 0; display: grid; gap: 12px; justify-items: start; } .sh-group h2, .sh-group p, .sh-group .sh-msg { margin: 0; } .sh-group .sh-msg, .sd-mail { width: 100%; } .sd-names { display: flex; gap: 10px; align-items: flex-start; } .sd-names input { margin-top: 5px; } .sd-names .small { display: block; } .sd-mail > * { margin: 10px 0 0; }
 .sp-answer .btn.primary[aria-pressed="true"] { background: var(--ember); border-color: var(--ember); }
 .rv-above:empty { display: none; } .rv-above { max-width: 760px; margin-bottom: 18px; }
+@media (max-width: 640px) { .attend-go { flex-wrap: wrap; } .attend-go .input { flex-basis: 100%; } .attend-go .btn { width: 100%; } }
