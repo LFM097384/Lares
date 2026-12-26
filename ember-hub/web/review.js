@@ -290,7 +290,8 @@ export async function screenReview(id, m, { go, swapped = null }) { // swapped: 
       h('div', { class: 'rmain' },
         h('p', { class: 'txt rtext', 'data-for': b.id }, reviewParts(b.text).map((p) => (!p.sealId ? h('span', { 'data-s': p.start, 'data-e': p.end }, p.text)
           : h('mark', { class: 'rseal', 'data-s': p.start, 'data-e': p.end, 'data-seal': p.sealId, title: t('rv.sealTip') }, h('span', { class: 'lead-in' }, sealMark(), h('span', { class: 'sr' }, t('rv.sealSr'))), h('span', { class: 'ink' }, b.seals.find((s) => s.id === p.sealId)?.plaintext || ''))))),
-        b.owners?.length && R.showOwners !== false ? h('p', { class: 'rown', 'data-rown': '' }, t('ow.is', { x: b.owners.map((o) => o.name).join(t('list.sep')) })) : null,
+        b.owners?.length && R.showOwners !== false ? h('p', { class: 'rown', 'data-rown': '' }, t('ow.is', { x: b.owners.map((o) => o.name).join(t('list.sep')) }))
+          : b.kind === 'todo' && b.owners && R.showOwners !== false ? h('button', { class: 'rown rown-add', type: 'button', 'data-pick-owner': b.id, onclick: (e) => { e.stopPropagation(); select(b.id); paper.querySelector('#owners .chip')?.focus({ preventScroll: true }); paper.querySelector('#owners')?.scrollIntoView({ block: 'nearest' }); } }, t('ow.add')) : null,
         heads.length ? h('p', { class: 'rflag', 'data-sev': heads[0].severity }, say(heads[0])) : null,
         b.edited ? h('p', { class: 'small muted redited' }, t('rv.edited')) : null),
       h('button', { class: 'src-btn', type: 'button', 'data-open': b.id, 'aria-expanded': 'false', 'aria-label': t('rv.openSr', { n: b.evidence.length }), onclick: (e) => { e.stopPropagation(); select(cur === b.id ? null : b.id); } }, t('rv.open')));

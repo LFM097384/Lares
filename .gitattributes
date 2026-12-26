@@ -11,3 +11,4 @@ docs/CNAME text eol=lf
 # —— 指向的文件明明存在,极难看出是换行问题。
 *.sh text eol=lf
 deploy/*.sh text eol=lf
+"Ember Hub.cmd" -text

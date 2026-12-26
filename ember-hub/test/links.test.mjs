@@ -84,7 +84,7 @@ test('links flow in the browser: review, publish, three people and an outsider, 
 
     // ---------- 过目 ----------
     assert.deepEqual((await reviewText(org)).sort(), [LIB, ROOF, ROOM, `A participant will be away next week {because of their mother's surgery}.`, INVOICE, COFFEE, PARTY].sort());
-    assert.match(await org.textContent('#rv-warn'), /one point in sixteen/);
+    assert.match(await org.textContent('#rv-warn'), /about one in 37/);
     assert.match(await org.textContent('#rv-warn'), /point without one can be wrong too/);
     assert.doesNotMatch(await org.textContent('#view'), /\b(?:0|no) (?:problems|issues)|all good|verified|looks correct/i);
     // 原话:点开就有;键盘也走得到
@@ -175,9 +175,9 @@ test('links flow in the browser: review, publish, three people and an outsider, 
     await saved(org);
 
     // 外人会读到的
-    await org.click('[data-mode=outsider]');
-    await org.waitForSelector('#minutes');
-    const preview = await readPage(org), dom = await org.evaluate(() => document.querySelector('.rv-paper').innerHTML);
+    await org.click('[data-mode=read]');
+    await org.waitForSelector('.ra-sheet[data-reader=out]');
+    const preview = await readPage(org), dom = await org.evaluate(() => document.querySelector('.ra-sheet').innerHTML);
     for (const s of SECRETS) assert.ok(!dom.includes(s), `preview contains ${s}`);
     const OUT = ['The roof repair costs ▮ and must be finished by June.', ROOM, 'A participant will be away next week ▮.', LIB2, 'The ▮ invoice for February is still unpaid.', 'The coffee machine contract with ▮ ends in April.'];
     assert.deepEqual([...preview.points].sort(), [...OUT].sort());

@@ -177,7 +177,16 @@ export function screenWriting(id, m, { done, remove }) {
     if (was !== e.text) correct(p, was);
   }
   function correct(p, was) {
-    const parts = calm() ? null : diffWords(was, p.text), at = p.text;
+    const parts = calm() ? null : diffWords(was, p.text), at = p.text, gone = /^\s*\[sealed\]\s*$/;
+    const settled = () => setTimeout(() => { if (p.text === at && p.el.isConnected) settle(() => p.p.replaceChildren(...masked(p.text, true))); }, 1500);
+    if (!calm() && gone.test(p.text) && !gone.test(was)) { // the whole point stays in the room: one seal over the sentence
+      p.sealed = true; p.p.replaceChildren(h('span', { class: 'under' }, was), h('span', { class: 'wgap pressed on-top' }, sealMark(), h('span', { class: 'sr' }, t('m.sealed')))); settled(); return;
+    }
+    if (parts?.some((x, i) => x.k === 'ins' && gone.test(x.s) && parts[i - 1]?.k === 'del' && parts[i - 1].s.length <= 24)) { // words that go under wax are not struck out
+      p.sealed = true;
+      p.p.replaceChildren(...parts.flatMap((x, i) => { const under = x.k === 'ins' && gone.test(x.s) && parts[i - 1]?.k === 'del', next = parts[i + 1]; return under ? [h('span', { class: 'nm waxed pressing' }, h('span', { class: 'nm-t' }, parts[i - 1].s.trim()), sealMark())] : x.k === 'del' ? (next?.k === 'ins' && gone.test(next.s) ? [] : [h('del', {}, masked(x.s))]) : x.k === 'same' ? masked(x.s, true) : [h('ins', {}, masked(x.s))]; }));
+      settled(); return;
+    }
     if (!parts) { settle(() => p.p.replaceChildren(...masked(p.text))); if (!calm()) p.p.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420 }); p.el.classList.add('corrected'); setTimeout(() => p.el.classList.remove('corrected'), 1600); return; }
     settle(() => p.p.replaceChildren(...parts.flatMap((x) => (x.k === 'same' ? masked(x.s) : [h(x.k, {}, masked(x.s))]))));
     setTimeout(() => { if (p.text === at && p.el.isConnected) { settle(() => p.p.replaceChildren(...masked(p.text, p.sealed))); } }, 2400);
@@ -198,7 +207,7 @@ export function screenWriting(id, m, { done, remove }) {
     if (shown || hands || calm()) return; shown = true;
     const first = [...points.values()].map((p) => p.el).filter((e) => e.querySelector('.wgap')).map((e) => e.closest('.topic')).sort((a, b) => a.offsetTop - b.offsetTop)[0];
     const top = first?.getBoundingClientRect().top; if (!first || (top > 0 && first.getBoundingClientRect().bottom < innerHeight - 90)) return;
-    scrollTo({ top: scrollY + top - innerHeight * 0.32, behavior: 'smooth' }); await wait(620);
+    scrollTo({ top: scrollY + top - innerHeight * 0.32, behavior: 'smooth' }); await wait(P.status === 'processing' ? 620 : 380);
   }
   // Events come in bursts (a whole chunk of the meeting at once). They are set down one by one; the page is never more than a few seconds behind.
   const COST = { point: 190, topics: 420, gone: 60, checked: 45, sealed: 240, names: 0 };
@@ -216,8 +225,9 @@ export function screenWriting(id, m, { done, remove }) {
         if (e.what === 'topics') setTopics(e.topics); else if (e.what === 'point') setPoint(e); else if (e.what === 'gone') setGone(e.id); else if (e.what === 'checked') setChecked(e.id); else if (e.what === 'sealed') setSealed(e.id);
       }
       drawNow();
-      const limit = P.status === 'processing' ? 4500 : 1600, pace = (COST[e.what] || 0) * Math.min(1, limit / Math.max(1, behind + (COST[e.what] || 0)));
-      if (!calm() && pace > 4) await wait(pace);
+      const limit = P.status === 'processing' ? 4500 : 650, // when the page is ready it is not kept waiting for long; one touch and it is not kept at all
+         pace = (COST[e.what] || 0) * Math.min(1, limit / Math.max(1, behind + (COST[e.what] || 0)));
+      if (!calm() && pace > 4 && !(hands && P.status !== 'processing')) await wait(pace);
     }
     pumping = false; if (over) finish();
   }
@@ -227,8 +237,8 @@ export function screenWriting(id, m, { done, remove }) {
   async function finish() {
     if (finishing || queue.length || pumping || !root.isConnected) return; finishing = true;
     try { sessionStorage.removeItem(`eh.w.${id}`); } catch { /* */ }
-    if (points.size && !calm()) await wait(shown ? 900 : 700); // the last seals are still being pressed
-    if (shown && !hands && root.isConnected) { scrollTo({ top: 0, behavior: 'smooth' }); await wait(560); }
+    if (points.size && !calm() && !hands) await wait(360); // the last seal is still being pressed
+    if (shown && !hands && root.isConnected) { scrollTo({ top: 0, behavior: 'smooth' }); await wait(420); }
     if (!root.isConnected) return;
     sr.textContent = t('wr.ready');
     const keep = scrollY > 40 ? [...minutes.querySelectorAll(PLACE)].find((e) => e.getBoundingClientRect().top > 70) : null; // they are reading further down: stay there

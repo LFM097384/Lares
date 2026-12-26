@@ -29,7 +29,7 @@ export function suggestTitle(lines, { names = [] } = {}) {
   const n = count(all, pairs), need = Math.max(3, Math.ceil(all.length / 60));
   let top = [...n].filter(([g, c]) => c >= (g.includes(' ') ? Math.max(2, need - 1) : need) && !bad(g)).map(([g, c]) => [g, c * (g.includes(' ') ? 2.4 : 1)]).sort((a, b) => b[1] - a[1]);
   if (top.some(([g]) => g.includes(' '))) top = top.filter(([g, c]) => g.includes(' ') || (g.length > 5 && c >= need + 3));
-  const pick = []; for (const [g] of top) { const stem = g.replace(/s$/, ''); if (!pick.some((p) => p.includes(stem) || stem.includes(p.replace(/s$/, '')))) pick.push(g); if (pick.length === 2) break; }
+  const pick = []; for (const [g] of top) { const stem = g.replace(/s$/, ''); if (!pick.some((p) => p.split(' ').some((w) => stem.includes(w.replace(/s$/, ''))))) pick.push(g); if (pick.length === 2) break; }
   if (!pick.length) return '';
   const s = pick.join(' and '); return s[0].toUpperCase() + s.slice(1);
 }

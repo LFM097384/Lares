@@ -294,7 +294,7 @@ test('public: in a browser with the strict policy: code, import, publish, a pers
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no sideways scrolling');
     }
     await org.goto(`${s.base}/ask`); await org.fill('#question', 'What about the budget?'); await org.click('#ask-send');
-    await org.waitForSelector('[data-answer] .src'); assert.equal(await org.locator('[data-answer] img').count(), 0);
+    await org.waitForSelector('[data-answer] .src-m'); assert.equal(await org.locator('[data-answer] img').count(), 0);
     assert.deepEqual(bad, []);
   } finally { await browser.close(); await s.close(); }
 });
